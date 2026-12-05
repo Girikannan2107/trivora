@@ -72,23 +72,53 @@ def _build_app():
     _lock = threading.Lock()
     _client = httpx.Client(timeout=httpx.Timeout(90.0, connect=10.0), follow_redirects=False)
 
+    class ProxyConfigError(Exception):
+        """A Vercel setting for the Databricks sign-in is missing or wrong. Messages name settings, never values."""
+
+    def _env(name: str) -> str:
+        v = os.environ.get(name, "").strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+            v = v[1:-1].strip()
+        return v
+
     def databricks_token() -> str:
         """Service-principal OAuth token, cached until a minute before it expires."""
         with _lock:
             if _token["value"] and _token["expires"] - 60 > time.time():
                 return _token["value"]
-            static = os.environ.get("DATABRICKS_TOKEN", "")
-            cid, secret = os.environ.get("DATABRICKS_CLIENT_ID", ""), os.environ.get("DATABRICKS_CLIENT_SECRET", "")
-            host = os.environ.get("DATABRICKS_HOST", "").strip().rstrip("/")
+            static = _env("DATABRICKS_TOKEN")
+            cid, secret = _env("DATABRICKS_CLIENT_ID"), _env("DATABRICKS_CLIENT_SECRET")
+            host = _env("DATABRICKS_HOST").rstrip("/")
             if not (cid and secret and host):
-                return static
+                if static:
+                    return static
+                missing = [n for n, v in (("DATABRICKS_HOST", host), ("DATABRICKS_CLIENT_ID", cid),
+                                          ("DATABRICKS_CLIENT_SECRET", secret)) if not v]
+                raise ProxyConfigError("Missing in the Vercel environment variables: " + ", ".join(missing) + ".")
             if not host.startswith("http"):
                 host = "https://" + host
-            r = _client.post(f"{host}/oidc/v1/token", auth=(cid, secret),
-                             data={"grant_type": "client_credentials", "scope": "all-apis"})
-            r.raise_for_status()
-            body = r.json()
-            _token["value"] = body["access_token"]
+            if "databricksapps.com" in host:
+                raise ProxyConfigError("DATABRICKS_HOST is set to the app's URL. Set it to the workspace URL "
+                                       "(the address you sign in to Databricks with, https://dbc-….cloud.databricks.com); "
+                                       "the app's URL goes in ECHO_BACKEND_URL.")
+            try:
+                r = _client.post(f"{host}/oidc/v1/token", auth=(cid, secret),
+                                 data={"grant_type": "client_credentials", "scope": "all-apis"})
+            except httpx.HTTPError as exc:
+                raise ProxyConfigError(f"Could not reach DATABRICKS_HOST ({type(exc).__name__}). "
+                                       "Check that it is the workspace URL.") from exc
+            if r.status_code in (400, 401, 403):
+                raise ProxyConfigError("Databricks rejected DATABRICKS_CLIENT_ID or DATABRICKS_CLIENT_SECRET. "
+                                       "Use the service principal's application (client) ID and an OAuth secret "
+                                       "created for it (not a personal access token).")
+            if r.status_code != 200:
+                raise ProxyConfigError(f"DATABRICKS_HOST answered {r.status_code} to the sign-in request. "
+                                       "It must be the workspace URL, https://dbc-….cloud.databricks.com.")
+            try:
+                body = r.json()
+                _token["value"] = body["access_token"]
+            except (ValueError, KeyError) as exc:
+                raise ProxyConfigError("DATABRICKS_HOST did not return a token. It must be the workspace URL.") from exc
             _token["expires"] = time.time() + int(body.get("expires_in", 3600))
             return _token["value"]
 
@@ -106,6 +136,9 @@ def _build_app():
             headers["X-Echo-Session"] = session
         try:
             token = databricks_token()
+        except ProxyConfigError as exc:
+            print(f"Echo proxy: {exc}", file=sys.stderr)  # shown in the Vercel runtime logs
+            return JSONResponse({"detail": f"The proxy could not sign in to Databricks: {exc}"}, 502)
         except httpx.HTTPError:
             return JSONResponse({"detail": "The proxy could not sign in to Databricks. Check DATABRICKS_* settings."}, 502)
         if token:
