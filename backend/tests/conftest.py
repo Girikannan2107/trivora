@@ -5,7 +5,8 @@ import tempfile
 import pytest
 
 _DB = os.path.join(tempfile.mkdtemp(prefix="echo-test-"), "test.db")
-os.environ["DATABASE_URL"] = "sqlite:///" + _DB
+# ECHO_TEST_DATABASE_URL runs the suite against Postgres (use an empty, throwaway database)
+os.environ["DATABASE_URL"] = os.environ.get("ECHO_TEST_DATABASE_URL") or "sqlite:///" + _DB
 os.environ["SESSION_SECRET"] = "test-secret-not-for-production-0123456789"
 os.environ["AUTO_SEED_DEMO"] = "true"
 os.environ["SHOW_DEMO_LOGINS"] = "true"

@@ -91,15 +91,16 @@ class TrackedRun:
     def finish(self, status: str = "FINISHED") -> Dict[str, Any]:
         duration = int((time.time() - self.started) * 1000)
         self.metrics.setdefault("duration_ms", float(duration))
-        mlflow_id, mlflow_status = "", "not configured"
         try:
-            mlflow_id, mlflow_status = mirror_to_mlflow(self, status, duration)
-        except Exception as exc:  # the local record is the source of truth
-            mlflow_status = f"mirror failed: {exc}"[:200]
+            configured = mlflow_configured()
+        except Exception:  # noqa: BLE001
+            configured = False
         db.execute(db.update(db.runs).where(db.runs.c.id == self.id).values(
             status=status, ended_at=db.iso(), duration_ms=duration, params=_jsonable(self.params),
             metrics=self.metrics, tags=_jsonable(self.tags), steps=self.steps,
-            mlflow_run_id=mlflow_id, mlflow_status=mlflow_status))
+            mlflow_run_id="", mlflow_status="queued" if configured else "not configured"))
+        if configured:  # mirrored off the request path: a slow or unreachable MLflow never delays users
+            _mirror_pool().submit(_mirror_in_background, self, status, duration)
         return get_run(self.id) or {}
 
 
@@ -150,6 +151,36 @@ def experiment_summary() -> List[Dict[str, Any]]:
 
 
 # ---- MLflow REST mirror ---------------------------------------------------
+
+_pool: List[Any] = []
+_mirror_backoff: Dict[str, float] = {"until": 0.0}
+MIRROR_BACKOFF_SECONDS = 300
+
+
+def _mirror_pool():
+    if not _pool:
+        from concurrent.futures import ThreadPoolExecutor
+
+        _pool.append(ThreadPoolExecutor(max_workers=1, thread_name_prefix="echo-mlflow"))
+    return _pool[0]
+
+
+def _mirror_in_background(run: "TrackedRun", status: str, duration: int) -> None:
+    mlflow_id = ""
+    if time.time() < _mirror_backoff["until"]:
+        mlflow_status = "skipped: MLflow failed recently; retrying after a pause"
+    else:
+        try:
+            mlflow_id, mlflow_status = mirror_to_mlflow(run, status, duration)
+        except Exception as exc:  # noqa: BLE001 — the local record is the source of truth
+            _mirror_backoff["until"] = time.time() + MIRROR_BACKOFF_SECONDS
+            mlflow_status = f"mirror failed: {exc}"[:200]
+    try:
+        db.execute(db.update(db.runs).where(db.runs.c.id == run.id).values(
+            mlflow_run_id=mlflow_id, mlflow_status=mlflow_status))
+    except Exception:  # noqa: BLE001
+        pass
+
 
 def mlflow_configured() -> bool:
     from .governance import setting

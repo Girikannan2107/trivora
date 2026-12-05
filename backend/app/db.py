@@ -439,15 +439,24 @@ _engine: Optional[Engine] = None
 _lock = threading.Lock()
 
 
+def _engine_kwargs(url: str) -> Dict[str, Any]:
+    kwargs: Dict[str, Any] = {"future": True, "pool_pre_ping": True}
+    if url.startswith("sqlite"):
+        kwargs["connect_args"] = {"check_same_thread": False}
+    elif "psycopg" in url or url.startswith("postgresql"):
+        # No server-side prepared statements: Supabase's pooled port (PgBouncer, transaction mode)
+        # rejects them. Recycle connections so idle ones dropped by a pooler are not reused.
+        kwargs["connect_args"] = {"prepare_threshold": None}
+        kwargs["pool_recycle"] = 1800
+    return kwargs
+
+
 def get_engine() -> Engine:
     global _engine
     with _lock:
         if _engine is None:
             url = get_settings().database_url
-            kwargs: Dict[str, Any] = {"future": True, "pool_pre_ping": True}
-            if url.startswith("sqlite"):
-                kwargs["connect_args"] = {"check_same_thread": False}
-            _engine = create_engine(url, **kwargs)
+            _engine = create_engine(url, **_engine_kwargs(url))
             metadata.create_all(_engine)
         return _engine
 
@@ -457,10 +466,7 @@ def reset_engine(url: Optional[str] = None) -> Engine:
     global _engine
     with _lock:
         url = url or get_settings().database_url
-        kwargs: Dict[str, Any] = {"future": True, "pool_pre_ping": True}
-        if url.startswith("sqlite"):
-            kwargs["connect_args"] = {"check_same_thread": False}
-        _engine = create_engine(url, **kwargs)
+        _engine = create_engine(url, **_engine_kwargs(url))
         metadata.create_all(_engine)
         return _engine
 

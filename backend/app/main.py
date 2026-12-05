@@ -50,6 +50,9 @@ def ensure_ready() -> None:
     with _ready_lock:
         if _ready.is_set():
             return
+        if settings.APP_ENV == "production" and len(settings.SESSION_SECRET or settings.JWT_SECRET or "") < 32:
+            # without it, sessions would be signed with a public default and could be forged
+            raise RuntimeError("SESSION_SECRET must be set to a random value of at least 32 characters in production.")
         db.get_engine()
         if settings.AUTO_SEED_DEMO:
             from .seed import seed_if_empty
@@ -61,12 +64,46 @@ def ensure_ready() -> None:
         _ready.set()
 
 
+# Long-running servers (the Databricks App, Docker) start loading the SAMPLE data in the background
+# as soon as the process starts (run_app.py sets ECHO_BACKGROUND_SEED). With model keys configured,
+# seeding makes many model calls, so it must not run inside a request that a proxy would time out.
+_BACKGROUND_SEED = os.environ.get("ECHO_BACKGROUND_SEED", "").lower() in ("1", "true", "yes")
+READY_WAIT_SECONDS = 20.0
+_start_error: Dict[str, str] = {}
+
+
+def _background_ready() -> None:
+    try:
+        ensure_ready()
+    except Exception as exc:  # e.g. DATABASE_URL unreachable: say so instead of "still loading" forever
+        import sys
+        import traceback
+
+        _start_error["detail"] = type(exc).__name__
+        print("Echo start-up failed (database or seed):", file=sys.stderr)  # shown in the Databricks app logs
+        traceback.print_exc()
+
+
+@app.on_event("startup")
+def _start_background_seed() -> None:
+    if _BACKGROUND_SEED and not _ready.is_set():
+        threading.Thread(target=_background_ready, name="echo-seed", daemon=True).start()
+
+
 @app.middleware("http")
 async def _init_and_headers(request: Request, call_next):
     if request.url.path.startswith("/api") and request.url.path != "/api/health":
         from starlette.concurrency import run_in_threadpool
 
-        await run_in_threadpool(ensure_ready)
+        if _BACKGROUND_SEED:
+            if _start_error and not _ready.is_set():
+                return JSONResponse({"detail": "Echo could not start (" + _start_error["detail"] + "). "
+                                               "Check SESSION_SECRET, DATABASE_URL and the app logs."}, status_code=503)
+            if not await run_in_threadpool(_ready.wait, READY_WAIT_SECONDS):
+                return JSONResponse({"detail": "Echo is still loading its SAMPLE data. Please try again in a minute."},
+                                    status_code=503, headers={"Retry-After": "30", "Cache-Control": "no-store"})
+        else:
+            await run_in_threadpool(ensure_ready)
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -181,7 +218,8 @@ class UserUpdate(BaseModel):
 
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
-    return {"status": "ok", "service": "echo", "version": VERSION}
+    return {"status": "ok", "service": "echo", "version": VERSION, "ready": _ready.is_set(),
+            **({"start_failed": _start_error["detail"]} if _start_error else {})}
 
 
 @app.get("/api/meta")

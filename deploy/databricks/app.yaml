@@ -22,27 +22,31 @@ env:
   # which resets when the app restarts.
   - name: DATABASE_URL
     valueFrom: echo-database-url
-  # Optional engines — delete a pair if you do not use it.
-  - name: GEMMA_API_URL
-    value: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-  - name: GEMMA_MODEL_NAME
-    value: "gemma-4-31b-it"
-  - name: GEMMA_API_KEY
-    valueFrom: echo-gemma-key
-  - name: EMBEDDING_PROVIDER
-    value: "google_ai_studio"
-  - name: EMBEDDING_MODEL_NAME
-    value: "gemini-embedding-001"
-  - name: EMBEDDING_DIM
-    value: "768"
-  - name: EMBEDDING_API_KEY
-    valueFrom: echo-embedding-key
-  - name: TRANSLATOR_PROVIDER
-    value: "sarvam"
-  - name: TRANSLATOR_API_URL
-    value: "https://api.sarvam.ai/translate"
-  - name: TRANSLATOR_API_KEY
-    valueFrom: echo-translator-key
-  # Managed MLflow in this workspace, using the app's own service principal.
+  # Optional engines. Echo runs fully without them (built-in heuristics). To turn one on, add the
+  # secret as an app resource with the key shown, then uncomment its lines. A `valueFrom` that
+  # names a resource the app does not have makes the deployment fail.
+  # - name: GEMMA_API_URL
+  #   value: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+  # - name: GEMMA_MODEL_NAME
+  #   value: "gemma-4-31b-it"
+  # - name: GEMMA_API_KEY
+  #   valueFrom: echo-gemma-key
+  # - name: EMBEDDING_PROVIDER
+  #   value: "google_ai_studio"
+  # - name: EMBEDDING_MODEL_NAME
+  #   value: "gemini-embedding-001"
+  # - name: EMBEDDING_DIM
+  #   value: "768"
+  # - name: EMBEDDING_API_KEY
+  #   valueFrom: echo-embedding-key
+  # - name: TRANSLATOR_PROVIDER
+  #   value: "sarvam"
+  # - name: TRANSLATOR_API_URL
+  #   value: "https://api.sarvam.ai/translate"
+  # - name: TRANSLATOR_API_KEY
+  #   valueFrom: echo-translator-key
+  # Managed MLflow in this workspace. Databricks gives the app its own service principal
+  # (DATABRICKS_HOST / CLIENT_ID / CLIENT_SECRET are set automatically). Runs are mirrored in the
+  # background to /Shared/echo-*; remove these two lines to keep runs only in Echo's database.
   - name: MLFLOW_TRACKING_URI
     value: "databricks"

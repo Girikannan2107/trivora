@@ -98,7 +98,7 @@ make databricks-deploy
    | `echo-embedding-key` | `echo / embedding-key` (optional) |
    | `echo-translator-key` | `echo / translator-key` (optional) |
 
-2. If you do not use an optional engine, delete its lines from `deploy/databricks/app.yaml`, then deploy again.
+2. Only the first two are required. The optional engines are **commented out** in `deploy/databricks/app.yaml`; after adding one of their resources, uncomment its lines. (A `valueFrom` naming a resource the app does not have makes the deployment fail.)
 3. Redeploy (`make databricks-deploy`).
 
 ### 2d. Check the app
@@ -107,9 +107,16 @@ make databricks-deploy
 2. The built web app is bundled too (`ECHO_BUNDLE_UI=true`, the default), so you can sign in to Echo straight away with a demo account.
 3. In **Admin → Engines**, check that the database says *connected* and *persistent*, and that MLflow says *databricks*.
 
+Start-up:
+- On start, Echo creates its tables and loads the SAMPLE data **in the background**. `GET /api/health` answers at once and shows `"ready": false` until loading is done.
+- Until then, API calls wait up to 20 seconds, then return *503 "still loading"*. Without model keys loading takes a few seconds; with Gemma configured it makes a model call per chunk and can take several minutes.
+- If `DATABASE_URL` is wrong, API calls return *503 "could not start"*, and the full error is in the app's **Logs** tab.
+- In production Echo refuses to start without a `SESSION_SECRET` of at least 32 characters, so sessions can't be forged.
+
 What runs where:
 - **Port.** The app listens on `DATABRICKS_APP_PORT` (`backend/run_app.py`).
-- **MLflow.** Runs are mirrored to the workspace's managed MLflow under `/Shared/echo-*`, using the app's own service principal (`DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET`, which Databricks injects).
+- **MLflow.** Runs are mirrored to the workspace's managed MLflow under `/Shared/echo-*`, using the app's own service principal (`DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET`, which Databricks injects). Mirroring happens in a background worker, so a slow MLflow never delays a user; after a failure it pauses for 5 minutes. Each run's mirror status is shown in **Admin → Flow Track**.
+- **Postgres poolers.** Server-side prepared statements are turned off, so Supabase's pooled ports (session 5432 or transaction 6543) both work.
 
 ## 3. A service principal for Vercel
 
@@ -153,9 +160,10 @@ If `ECHO_BACKEND_URL` is **not** set, the Vercel function runs the whole API its
 ## Verified, and not yet verified
 
 **Verified locally:**
-- The Databricks bundle starts with `DATABRICKS_APP_PORT` and serves the API and the web app.
+- The Databricks bundle (`build/echo-databricks`) starts with `DATABRICKS_APP_PORT` and the `app.yaml` settings on **Python 3.11** with the pinned `requirements.txt`, against **PostgreSQL 16**, and serves the API and the web app. A smoke test of 25 endpoints (sign-in, Ask, search, F1–F5, upload, delete, admin) passed.
+- Background start-up was checked with a fake model server that answers in 1.5 s: health answers at once, API calls return 503 after 20 s while loading, then everything works.
+- The full test suite (36 tests) passes on SQLite, on PostgreSQL 16 (`ECHO_TEST_DATABASE_URL=...`), and on Python 3.11.
 - The Vercel proxy (`api/index.py` in proxy mode, pointed at a local API) handles sign-in, cookie, ask and sign-out end-to-end.
-- 21 backend tests pass.
 - The evaluation runs on a fresh SAMPLE database.
 
 **Not verified** (no workspace credentials were available while building):
