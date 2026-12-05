@@ -150,11 +150,27 @@ def document_report(user: Dict[str, Any], doc_id: str) -> Dict[str, Any]:
 _radar_state: Dict[Tuple[str, str], Dict[str, Any]] = {}
 _radar_lock = threading.Lock()
 ALERT_INTERVAL_S, MAX_VISIBLE = 10.0, 3
+RADAR_IDLE_S, RADAR_MAX_SESSIONS = 12 * 3600, 5000
+
+
+def _radar_session(user: Dict[str, Any], session_id: str) -> Dict[str, Any]:
+    """Per-session throttle and dismissals. Caller holds _radar_lock. Idle sessions are dropped so a
+    long-running server does not grow without limit (each browser tab opens a new session)."""
+    now = time.time()
+    if len(_radar_state) >= RADAR_MAX_SESSIONS:
+        for k in [k for k, v in _radar_state.items() if now - v["seen"] > RADAR_IDLE_S]:
+            del _radar_state[k]
+        while len(_radar_state) >= RADAR_MAX_SESSIONS:  # still full: drop the least recently used
+            del _radar_state[min(_radar_state, key=lambda k: _radar_state[k]["seen"])]
+    st = _radar_state.setdefault((user["username"], (session_id or "default")[:64]),
+                                 {"last": 0.0, "dismissed": set(), "seen": now})
+    st["seen"] = now
+    return st
 
 
 def dismiss(user: Dict[str, Any], session_id: str, claim_id: str) -> Dict[str, Any]:
     with _radar_lock:
-        st = _radar_state.setdefault((user["username"], session_id or "default"), {"last": 0.0, "dismissed": set()})
+        st = _radar_session(user, session_id)
         st["dismissed"].add(claim_id)
         return {"dismissed": sorted(st["dismissed"])}
 
@@ -281,12 +297,13 @@ def radar(user: Dict[str, Any], text: str, session_id: str = "default", paused: 
     if words < 12 and not paused:
         return envelope("F1+F2a", "Keep typing — the radar checks drafts of 12 words or more, or after a pause.", [])
     scope = access.scope_of(user)
-    key = (user["username"], session_id or "default")
     with _radar_lock:
-        st = _radar_state.setdefault(key, {"last": 0.0, "dismissed": set()})
+        st = _radar_session(user, session_id)
         wait = ALERT_INTERVAL_S - (time.time() - st["last"])
     items = guardrail(scope, text) + deja_vu(scope, user, text)
-    items = [i for i in items if i["claim_id"] not in st["dismissed"]]
+    with _radar_lock:
+        dismissed = set(st["dismissed"])
+    items = [i for i in items if i["claim_id"] not in dismissed]
     env = envelope("F1+F2a", "", items)
     alerts = [i for i in env["items"] if i.get("feature") == "F1"]
     if alerts and wait > 0:  # ambient alerts: at most one every 10 s

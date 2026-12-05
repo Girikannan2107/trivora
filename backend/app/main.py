@@ -534,6 +534,8 @@ def memory_timeline(startup: str = "", kind: str = "", as_of: str = "", user=Any
 
 @app.get("/api/memory/facts")
 def memory_facts(as_of: str, startup: str = "", user=Anyone):
+    if not as_of.strip():
+        raise HTTPException(400, "as_of must be a date (YYYY-MM-DD).")
     return memory.facts_as_of(access.scope_of(user), as_of, startup or None)
 
 

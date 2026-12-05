@@ -192,3 +192,31 @@ def test_f4_money_parser_ignores_rs_inside_words():
 
     assert value_of("charge at the depot instead of public chargers, because they cost more") == (None, "")
     assert value_of("up to INR 20,000") == (20000.0, "INR") and value_of("Rs. 5 lakh") == (500000.0, "INR")
+
+
+# Found by fuzzing every endpoint: these returned 500 instead of a clear client error
+def test_damaged_files_and_empty_dates_are_client_errors(client, manager):
+    for name, data in [("broken.pdf", b"%PDF-1.4 garbage"), ("broken.docx", b"PK\x03\x04garbage"), ("broken.pptx", b"not a zip")]:
+        r = client.post("/api/documents", headers=manager, files={"file": (name, data)},
+                        data={"title": name, "visibility": "private"})
+        assert r.status_code == 422 and "could not be read" in r.json()["detail"], (name, r.status_code, r.text)
+    assert client.get("/api/memory/facts", params={"as_of": ""}, headers=manager).status_code == 400
+
+
+def test_radar_session_state_is_bounded():
+    from app import features
+
+    saved = dict(features._radar_state)
+    try:
+        features._radar_state.clear()
+        old = features.RADAR_MAX_SESSIONS
+        features.RADAR_MAX_SESSIONS = 50
+        for i in range(200):
+            with features._radar_lock:
+                features._radar_session({"username": "u"}, f"tab-{i}" + "x" * 500)
+        assert len(features._radar_state) <= 50
+        assert all(len(k[1]) <= 64 for k in features._radar_state)
+    finally:
+        features.RADAR_MAX_SESSIONS = old
+        features._radar_state.clear()
+        features._radar_state.update(saved)
