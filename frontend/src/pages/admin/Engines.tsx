@@ -34,7 +34,7 @@ export function Engines() {
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4 mb-4">
         {cards.map((c) => (
           <div key={c.key} className="card p-5">
-            <div className="flex items-center gap-3 mb-2"><div className="w-9 h-9 rounded-lg bg-lav text-brand flex items-center justify-center">{c.icon}</div>
+            <div className="flex items-center gap-3 mb-2"><div className="w-9 h-9 rounded-[4px] bg-lav text-brand flex items-center justify-center">{c.icon}</div>
               <div className="font-semibold flex-1">{c.title}</div><EngineChip state={c.d.state} /></div>
             <div className="text-[13px] text-muted">{c.body}</div>
             <div className="text-[12px] mono text-faint mt-2 break-words">{c.d.detail}</div>

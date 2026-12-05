@@ -37,7 +37,7 @@ export function ConfidenceChip({ it }: { it: Item }) {
 
 export function ItemCard({ it, children, onDismiss }: { it: Item; children?: React.ReactNode; onDismiss?: () => void }) {
   return (
-    <div className="rounded-lg border border-line p-3 bg-white">
+    <div className="rounded-[4px] border border-line p-3 bg-white">
       <div className="flex flex-wrap items-center gap-1.5 mb-1">
         <ConfidenceChip it={it} />{children}
         {onDismiss && <button className="ml-auto text-faint hover:text-ink" onClick={onDismiss} aria-label="Dismiss"><X size={15} /></button>}
@@ -118,7 +118,7 @@ export function AskExtras({ extras }: { extras: any }) {
   if (!env || !env.items?.length) return null;
   const title = extras.autopsy ? `Decision autopsy${env.verdict ? ` · ${env.verdict}` : ""}` : extras.bus_factor ? "Bus factor" : "Project replay";
   return (
-    <details className="mt-2 rounded-xl border border-line bg-slate-50 px-4 py-3">
+    <details className="mt-2 rounded-[4px] border border-line bg-slate-50 px-4 py-3">
       <summary className="cursor-pointer text-[13px] font-medium text-brand">{title}</summary>
       <div className="mt-2"><EnvelopeView env={env} /></div>
     </details>

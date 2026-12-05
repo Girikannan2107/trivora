@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ClipboardCheck } from "lucide-react";
 import { api } from "../../api";
-import { Card, Chip, ErrorBox, fmtDate, Notice, PageHead, Stat, useAsync } from "../../ui";
+import { Card, Chip, Empty, ErrorBox, fmtDate, Notice, PageHead, Stat, useAsync } from "../../ui";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
@@ -43,9 +43,15 @@ export function Evaluation() {
         </>
       )}
       <Card title="Earlier evaluation runs" className="mt-4">
-        <table className="w-full text-[13px]"><tbody>{history.data?.map((r: any) => (
-          <tr key={r.id}><td className="td">{fmtDate(r.started_at, true)}</td><td className="td">{r.user}</td><td className="td mono text-[12px]">leaks {r.metrics.leaks ?? "—"} · recall@5 {r.metrics["recall@5.hybrid"] ?? "—"} vs {r.metrics["recall@5.vector_only"] ?? "—"}</td><td className="td">{r.status}</td></tr>
-        ))}</tbody></table>
+        {history.data?.length ? (
+          <table className="w-full text-[13px]">
+            <thead><tr><th className="th">Started</th><th className="th">By</th><th className="th">Leaks</th><th className="th">Recall@5 hybrid</th><th className="th">Recall@5 vector only</th><th className="th">Status</th></tr></thead>
+            <tbody>{history.data.map((r: any) => (
+              <tr key={r.id}><td className="td whitespace-nowrap">{fmtDate(r.started_at, true)}</td><td className="td">{r.user}</td>
+                <td className="td mono">{r.metrics.leaks ?? "—"}</td><td className="td mono">{r.metrics["recall@5.hybrid"] ?? "—"}</td><td className="td mono">{r.metrics["recall@5.vector_only"] ?? "—"}</td><td className="td">{r.status}</td></tr>
+            ))}</tbody>
+          </table>
+        ) : <Empty icon={<ClipboardCheck size={18} />}>No evaluation runs yet. Press Run evaluation to score the SAMPLE set.</Empty>}
       </Card>
     </>
   );

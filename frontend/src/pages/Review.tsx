@@ -72,7 +72,7 @@ export function Review() {
               {(cur.kind === "supersede" || cur.kind === "contradiction") && (
                 <div className="grid md:grid-cols-2 gap-3">
                   {[["Older record", cur.target], [cur.kind === "supersede" ? "Newer decision" : "Newer record", cur.source]].map(([label, m]: any) => m && (
-                    <div key={label} className="rounded-xl border border-line p-4">
+                    <div key={label} className="rounded-[4px] border border-line p-4">
                       <div className="text-[11.5px] uppercase tracking-wide text-faint mb-1">{label}</div>
                       <div className="flex items-center gap-2 mb-1"><KindChip kind={m.kind} /><StatusChip status={m.status} /></div>
                       <div className="text-[14px]">{m.statement}</div>
@@ -82,7 +82,7 @@ export function Review() {
                   ))}
                 </div>
               )}
-              {cur.kind === "verify" && cur.source && <div className="rounded-xl border border-line p-4"><KindChip kind={cur.source.kind} /><div className="mt-1">{cur.source.statement}</div><div className="text-[12px] text-faint mt-1">{cur.source.document.title}</div></div>}
+              {cur.kind === "verify" && cur.source && <div className="rounded-[4px] border border-line p-4"><KindChip kind={cur.source.kind} /><div className="mt-1">{cur.source.statement}</div><div className="text-[12px] text-faint mt-1">{cur.source.document.title}</div></div>}
               {cur.kind === "cemetery" && cur.record && (
                 <Rows w={150} rows={[["Idea", cur.record.idea], ["Startup", cur.record.startup ?? "Hub"], ["Status", `${cur.record.status} · ${fmtDate(cur.record.stopped)}`],
                   ["Why it stopped", cur.record.why_stopped], ["Reason category", cur.record.reason], ["Lessons", cur.record.lessons], ["Viable now if", cur.record.viable_now],

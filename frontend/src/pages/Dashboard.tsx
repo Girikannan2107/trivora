@@ -18,7 +18,7 @@ export function Dashboard() {
           <button className="btn btn-primary" onClick={() => go("/ask")}><MessageSquareText size={16} />Ask Echo</button></>} />
 
       {data.review && data.review.total > 0 && (
-        <button onClick={() => go("/review")} className="w-full mb-4 rounded-xl border border-[#BFDBFE] bg-lav px-4 py-3 flex items-center gap-3 text-left hover:border-brand">
+        <button onClick={() => go("/review")} className="w-full mb-4 rounded-[4px] border border-[#BFDBFE] bg-lav px-4 py-3 flex items-center gap-3 text-left hover:border-brand">
           <Inbox size={18} className="text-brand" />
           <span className="flex-1 text-[13.5px] text-[#1D4ED8]"><b>{data.review.total}</b> proposals wait for your review —
             {" "}{data.review.supersede} supersede · {data.review.contradiction} contradiction · {data.review.cemetery} cemetery · {data.review.lesson} lesson · {data.review.verify} to verify</span>
@@ -72,7 +72,7 @@ export function Dashboard() {
           { icon: <Lightbulb size={18} />, title: "Share a lesson", text: "Lessons are published to the hub after the programme manager approves them.", path: "/cemetery?tab=lessons" },
         ].map((t) => (
           <button key={t.title} className="card p-4 text-left hover:border-brand transition-colors" onClick={() => go(t.path)}>
-            <div className="w-9 h-9 rounded-lg bg-lav text-brand flex items-center justify-center mb-2">{t.icon}</div>
+            <div className="w-9 h-9 rounded-[4px] bg-lav text-brand flex items-center justify-center mb-2">{t.icon}</div>
             <div className="font-medium text-[14px]">{t.title}</div>
             <div className="text-[12.5px] text-muted mt-0.5">{t.text}</div>
           </button>

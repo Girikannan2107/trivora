@@ -116,7 +116,7 @@ export function Ask() {
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
           {!turns.length && (
             <div className="max-w-[560px] mx-auto text-center pt-8">
-              <div className="w-12 h-12 rounded-2xl bg-lav text-brand flex items-center justify-center mx-auto mb-3"><MessageSquareText size={22} /></div>
+              <div className="w-12 h-12 rounded-[4px] bg-lav text-brand flex items-center justify-center mx-auto mb-3"><MessageSquareText size={22} /></div>
               <h2 className="text-[18px] font-semibold">What would you like to know?</h2>
               <p className="text-muted text-[13.5px] mt-1">Echo answers only from documents you are allowed to read, cites every claim, and says so when it lacks evidence.</p>
               <div className="grid sm:grid-cols-2 gap-2 mt-5">
@@ -128,7 +128,7 @@ export function Ask() {
           {turns.map((t, i) => t.role === "user" ? (
             <div key={i} className="group flex justify-end items-center gap-2">
               {t.id && !busy && <button className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[12px] text-muted hover:text-brand flex items-center gap-1" onClick={() => fork(i, true)} title="Rewind: a copy of this conversation up to here, with this question back in the box to change"><Undo2 size={13} />Edit and ask again</button>}
-              <div className="max-w-[80%] rounded-2xl rounded-br-md bg-brand text-white px-4 py-2.5 text-[14px]">{t.content}</div></div>
+              <div className="max-w-[80%] rounded-[4px] bg-brand text-white px-4 py-2.5 text-[14px]">{t.content}</div></div>
           ) : (
             <div key={i} className="max-w-[92%]">
               {!!t.meta?.faq?.length && (
@@ -137,7 +137,7 @@ export function Ask() {
                   {t.meta.faq.map((f: any) => <div key={f.id}><div className="font-medium">{f.question}</div><div className="whitespace-pre-line">{f.answer}</div></div>)}
                 </div>
               )}
-              <div className={cx("rounded-2xl rounded-bl-md border px-4 py-3 text-[14px] leading-relaxed whitespace-pre-line",
+              <div className={cx("rounded-[4px] border px-4 py-3 text-[14px] leading-relaxed whitespace-pre-line",
                 t.meta?.enough_evidence === false ? "bg-warnbg border-[#FDE68A]" : "bg-white border-line")}>
                 <Cited text={t.content} onCite={(n) => setActive({ cites: t.meta?.citations || [], n })} />
               </div>

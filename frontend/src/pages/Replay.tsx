@@ -51,10 +51,10 @@ export function Replay() {
           <Card title={asOf ? `State on ${fmtDate(asOf)}` : "Current state"}>
             <div className="p-4 space-y-2 text-[13.5px]">
               {asOf ? (data.data.snapshot?.state.length ? data.data.snapshot.state.map((s: any, i: number) => (
-                <div key={i} className="rounded-lg border border-line p-2.5"><div className="text-[11.5px] text-faint">{fmtDate(s.date)} · {s.kind} · {s.doc}</div>{s.claim}</div>
+                <div key={i} className="rounded-[4px] border border-line p-2.5"><div className="text-[11.5px] text-faint">{fmtDate(s.date)} · {s.kind} · {s.doc}</div>{s.claim}</div>
               )) : <Notice>Nothing was recorded yet on that date.</Notice>)
                 : data.data.current_state.map((e: any) => (
-                  <div key={e.claim_id} className="rounded-lg border border-line p-2.5"><div className="text-[11.5px] text-faint">{fmtDate(e.date)} · {e.doc}</div>{e.event}</div>
+                  <div key={e.claim_id} className="rounded-[4px] border border-line p-2.5"><div className="text-[11.5px] text-faint">{fmtDate(e.date)} · {e.doc}</div>{e.event}</div>
                 ))}
             </div>
           </Card>
