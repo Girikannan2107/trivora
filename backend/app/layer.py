@@ -129,8 +129,8 @@ def _sentences(chunk_text: str) -> List[Tuple[str, str]]:
     out: List[Tuple[str, str]] = []
     for line in chunk_text.splitlines():
         line = line.strip().lstrip("-*• ").strip()
-        if not line or line.startswith(">") or line.startswith("#"):
-            continue
+        if not line or line.startswith(">") or line.startswith("#") or line.startswith("|"):
+            continue  # quotes, headings and table rows (cells, not sentences; the extractor skips them too)
         speaker, body = "", line
         m = SPEAKER.match(line)
         if m and m.group(1).lower() not in ("decision", "action", "note", "why", "who", "status", "lesson", "risk"):
@@ -156,6 +156,9 @@ def _norm(name: str) -> str:
 def _unit_name(phrase: str) -> str:
     p = _norm(re.sub(r"^(?:the|our|a|an)\s+", "", phrase.strip(), flags=re.I))
     p = re.split(r"\s+(?:for|that|which|who|so|because|to|and)\b", p)[0]
+    # time phrases are not part of the name ("maintains the depot charging schedule from now on")
+    p = re.sub(r"\s+(?:from now on|from today|going forward|for now|now|from|since|starting|until|as of|after|"
+               r"before)\b.*$", "", p, flags=re.I)
     return p[:80]
 
 
@@ -349,7 +352,8 @@ def extract_document(doc_id: str) -> Dict[str, Any]:
                                    scope=_scope_of(s)))
                 prev = rows[-1]
             elif RISK_CUES.search(s) or section_of[c["id"]].startswith("risk"):
-                rows.append(_claim(doc, c["id"], "risk", s, confidence=0.8))
+                rows.append(_claim(doc, c["id"], "risk", re.sub(r"^risk:\s*", "", s, flags=re.I), confidence=0.8,
+                                   evidence_span=s))
                 prev = rows[-1]
             # ownership / maintenance
             for mo in list(OWNS.finditer(s)) + list(CO_MAINT.finditer(s)):

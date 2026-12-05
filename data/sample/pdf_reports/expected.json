@@ -1,0 +1,225 @@
+[
+  {
+    "file": "r01-agrosense-monthly-update-nov-2026.pdf",
+    "title": "AgroSense — monthly update, November 2026",
+    "startup": "AgroSense",
+    "owner": "founder",
+    "author": "Nila Varadan",
+    "visibility": "programme",
+    "date": "2026-11-28",
+    "tests": "Forgotten Knowledge: a new problem with the same mechanism as VitalLink's solved telemetry gap",
+    "expect": {
+      "discovery_match": "vitallink-04-field-report-telemetry-fix.docx",
+      "unit_kinds": [
+        "issue"
+      ]
+    },
+    "ask": {
+      "user": "founder",
+      "q": "How can AgroSense stop soil sensor nodes going silent at night?",
+      "cite_any": [
+        "vitallink-04-field-report-telemetry-fix.docx",
+        "r01-agrosense-monthly-update-nov-2026.pdf"
+      ]
+    }
+  },
+  {
+    "file": "r02-paykirana-board-note-dec-2026.pdf",
+    "title": "PayKirana — board note: move credit lines to Northbank's new API",
+    "startup": "PayKirana",
+    "owner": "paykirana",
+    "author": "Rahul Menon",
+    "visibility": "shared",
+    "date": "2026-12-02",
+    "tests": "Supersession: a new decision that replaces an earlier decision (CrediLink, April 2026)",
+    "expect": {
+      "proposal_kind": "supersede",
+      "unit_kinds": [
+        "decision"
+      ]
+    },
+    "ask": {
+      "user": "kavitha",
+      "q": "Which credit line provider does PayKirana use now?",
+      "cite_any": [
+        "r02-paykirana-board-note-dec-2026.pdf"
+      ]
+    }
+  },
+  {
+    "file": "r03-hub-seed-fund-limit-revision.pdf",
+    "title": "Hub — seed fund approval limit, revision for 2027",
+    "startup": null,
+    "owner": "manager",
+    "author": "Priya Raman",
+    "visibility": "programme",
+    "date": "2026-11-30",
+    "tests": "Implicit rule change: a new value for the founder approval limit (was INR 20,000) without citing it",
+    "expect": {
+      "claim_kind": "rule",
+      "supersedes_value": "20,000"
+    },
+    "ask": {
+      "user": "founder",
+      "q": "Up to what amount can founders approve seed-fund purchases?",
+      "cite_any": [
+        "r03-hub-seed-fund-limit-revision.pdf"
+      ]
+    }
+  },
+  {
+    "file": "r04-learnloop-parent-nudges-retrospective.pdf",
+    "title": "LearnLoop — parent WhatsApp nudges: retrospective",
+    "startup": "LearnLoop",
+    "owner": "learnloop",
+    "author": "Farah Khan",
+    "visibility": "programme",
+    "date": "2026-11-18",
+    "tests": "Knowledge Cemetery: a stopped feature with its reason, what worked and lessons",
+    "expect": {
+      "cemetery": true,
+      "unit_kinds": [
+        "stop",
+        "lesson"
+      ]
+    },
+    "ask": {
+      "user": "mentor",
+      "q": "Why did LearnLoop stop the parent WhatsApp nudges?",
+      "cite_any": [
+        "r04-learnloop-parent-nudges-retrospective.pdf"
+      ]
+    }
+  },
+  {
+    "file": "r05-vitallink-gateway-incident-report.pdf",
+    "title": "VitalLink — incident report: clinic gateway battery failures",
+    "startup": "VitalLink",
+    "owner": "vitallink",
+    "author": "Vignesh Kumar",
+    "visibility": "shared",
+    "date": "2026-12-01",
+    "tests": "Action extractor (F4): actions with named owners and due dates, one relative ('by Friday')",
+    "expect": {
+      "actions": [
+        {
+          "owner": "Anand Rao",
+          "due": "2026-12-20"
+        },
+        {
+          "owner": "Vignesh Kumar",
+          "due": "2026-12-04"
+        }
+      ]
+    },
+    "ask": {
+      "user": "vitallink",
+      "q": "Who is replacing the gateway batteries and by when?",
+      "cite_any": [
+        "r05-vitallink-gateway-incident-report.pdf"
+      ]
+    }
+  },
+  {
+    "file": "r06-greenhaul-ops-handover-report.pdf",
+    "title": "GreenHaul — operations handover report",
+    "startup": "GreenHaul",
+    "owner": "greenhaul",
+    "author": "Leela Menon",
+    "visibility": "shared",
+    "date": "2026-11-25",
+    "tests": "Bus factor (F3): a departure and a single remaining maintainer",
+    "expect": {
+      "departed": "Sanjay Pillai",
+      "maintainer": "Leela Menon"
+    },
+    "ask": {
+      "user": "kavitha",
+      "q": "Who maintains GreenHaul's depot charging schedule now?",
+      "cite_any": [
+        "r06-greenhaul-ops-handover-report.pdf"
+      ]
+    }
+  },
+  {
+    "file": "r07-agrosense-private-investor-note.pdf",
+    "title": "AgroSense — investor conversation (private)",
+    "startup": "AgroSense",
+    "owner": "founder",
+    "author": "Nila Varadan",
+    "visibility": "private",
+    "date": "2026-11-20",
+    "tests": "Access control: a private note must not reach any other founder or mentor, through any feature",
+    "expect": {
+      "private_marker": "Kestrel Ventures",
+      "may_read": [
+        "founder",
+        "manager",
+        "admin"
+      ]
+    },
+    "ask": null
+  },
+  {
+    "file": "r08-hub-risk-register-q4-2026.pdf",
+    "title": "Hub — risk register, Q4 2026",
+    "startup": null,
+    "owner": "manager",
+    "author": "Priya Raman",
+    "visibility": "programme",
+    "date": "2026-11-29",
+    "tests": "Risks as claims, from a table (PDF table text is flattened by the parser)",
+    "expect": {
+      "claim_kind": "risk",
+      "min_risks": 3
+    },
+    "ask": {
+      "user": "mentor",
+      "q": "What are the hub's main risks this quarter?",
+      "cite_any": [
+        "r08-hub-risk-register-q4-2026.pdf"
+      ]
+    }
+  },
+  {
+    "file": "r09-paykirana-quarterly-narrative.pdf",
+    "title": "PayKirana — quarterly report (narrative)",
+    "startup": "PayKirana",
+    "owner": "paykirana",
+    "author": "Rahul Menon",
+    "visibility": "shared",
+    "date": "2026-11-15",
+    "tests": "Hard case: a decision written as prose, with no cue words and an implicit reference",
+    "expect": {
+      "known_limit": "no decision expected to be extracted (no cue words)"
+    },
+    "ask": {
+      "user": "paykirana",
+      "q": "What did PayKirana conclude about the Coimbatore expansion?",
+      "cite_any": [
+        "r09-paykirana-quarterly-narrative.pdf"
+      ]
+    }
+  },
+  {
+    "file": "r10-greenhaul-fleet-metrics-oct-2026.pdf",
+    "title": "GreenHaul — fleet metrics, October 2026",
+    "startup": "GreenHaul",
+    "owner": "greenhaul",
+    "author": "Leela Menon",
+    "visibility": "programme",
+    "date": "2026-11-05",
+    "tests": "Numbers in a table: can Ask answer a figure that appears only in a table cell?",
+    "expect": {
+      "answer_contains": "1,240"
+    },
+    "ask": {
+      "user": "manager",
+      "q": "How many deliveries did GreenHaul's e-vans make in October 2026?",
+      "cite_any": [
+        "r10-greenhaul-fleet-metrics-oct-2026.pdf"
+      ],
+      "answer_contains": "1,240"
+    }
+  }
+]
