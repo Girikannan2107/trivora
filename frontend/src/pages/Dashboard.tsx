@@ -1,102 +1,84 @@
-import { useState } from "react";
+import { Archive, BookOpen, FileText, GitMerge, Inbox, Lightbulb, MessageSquareText, Radar, TriangleAlert } from "lucide-react";
 import { api } from "../api";
-import type { PageProps } from "../App";
-import { Card, Chip, ErrorBox, fmtDate, HBars, Kpis, LANG, LineChart, Loading, PageHead, Radar, Seg, TYPE_COLOR, TYPE_LABEL, useAsync } from "../ui";
+import { useNav } from "../App";
+import { Bars, Card, Chip, Empty, ErrorBox, fmtDate, KindChip, Loading, PageHead, Stat, StatusChip, useAsync, VisChip } from "../ui";
 
-export function Dashboard({ nav }: PageProps) {
-  const [days, setDays] = useState(0);
-  const [space, setSpace] = useState("");
-  const [kind, setKind] = useState<"line" | "bar">("line");
-  const [profile, setProfile] = useState<"type" | "space">("type");
-  const { data, error, loading } = useAsync(() => api.get(`/api/dashboard?days=${days}&space=${encodeURIComponent(space)}`), [days, space]);
+export function Dashboard() {
+  const { go, user } = useNav();
+  const { data, error, loading } = useAsync(() => api.get("/api/dashboard"), []);
   if (error) return <ErrorBox error={error} />;
-  if (loading && !data) return <Loading />;
-  const k = data.kpis;
-  const rangeLabel = days ? `Last ${days === 365 ? "12 months" : `${days} days`}` : "All time";
-  const trendLabels = data.trend.map((b: any) => b.label);
-  const types = ["DECISION", "REJECTED_DECISION", "PROBLEM_SOLUTION", "CONSTRAINT_CHANGE"];
-  const radarAxes = profile === "type" ? types.map((t) => TYPE_LABEL[t]) : data.by_space.slice(0, 8).map((s: any) => s.space.replace(/-\d{4}$/, ""));
-  const radarVals = profile === "type" ? data.by_type.map((t: any) => t.count) : data.by_space.slice(0, 8).map((s: any) => s.REJECTED_DECISION ?? 0);
-  const radarCmp = profile === "type" ? undefined : data.by_space.slice(0, 8).map((s: any) => s.total);
-
+  if (loading || !data) return <Loading />;
+  const c = data.counts;
+  const first = user.full_name.split(" ")[user.full_name.startsWith("Dr.") ? 1 : 0];
   return (
-    <div>
-      <PageHead title="Dashboard" sub={`${rangeLabel} · ${space || "all spaces"} · engine extractions, reviewer decisions`}
-        right={<>
-          <Seg value={days} onChange={setDays} options={[{ value: 90, label: "Last 90 days" }, { value: 365, label: "12 months" }, { value: 0, label: "All" }]} />
-          <select className="inp w-56" value={space} onChange={(e) => setSpace(e.target.value)}>
-            <option value="">All spaces</option>{data.spaces.map((s: string) => <option key={s}>{s}</option>)}
-          </select>
-          <button className="btn" onClick={() => { setDays(0); setSpace(""); }}>Clear filters</button>
-          <button className="btn" onClick={() => api.download("/api/dashboard/export", "trivora-memories.csv")}>Export CSV</button>
-        </>} />
-      <Kpis items={[
-        { label: "Documents", value: k.documents, sub: "ingested in range" },
-        { label: "Memories", value: k.memories, sub: `mean confidence ${k.mean_confidence}` },
-        { label: "Worth revisiting", value: k.revisit, tone: k.revisit ? "good" : undefined, sub: "blocker lifted" },
-        { label: "Superseded", value: k.superseded, tone: k.superseded ? "amber" : undefined, sub: "replaced decisions" },
-        { label: "Awaiting review", value: k.open_cases, tone: k.open_cases ? "crit" : undefined, sub: k.engine_precision == null ? "no decisions yet" : `engine precision ${(k.engine_precision * 100).toFixed(0)}%` },
-      ]} />
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-3">
-        <Card title="Memories by type" sub={rangeLabel}>
-          <HBars labelWidth={120} data={data.by_type.map((t: any) => ({ label: TYPE_LABEL[t.type], value: t.count, color: TYPE_COLOR[t.type] }))} />
-        </Card>
-        <Card title="Most-mentioned phrases" sub="HippoRAG phrase nodes">
-          <HBars labelWidth={140} color="#6d28d9" data={data.top_phrases.slice(0, 8).map((p: any) => ({ label: p.phrase, value: p.count }))} />
-        </Card>
-        <Card title="Recent documents" right={<button className="link text-[13px]" onClick={() => nav("ingest")}>Ingest</button>}>
-          <div className="max-h-[260px] overflow-auto">
-            <table className="w-full text-[13px]">
-              <thead className="sticky top-0 bg-white"><tr><th className="th">Space</th><th className="th">Dated</th><th className="th">Lang</th><th className="th">Stage</th></tr></thead>
-              <tbody>{data.recent_documents.map((d: any) => (
-                <tr key={d.id} className="hover:bg-[#fafaf8] cursor-pointer" onClick={() => nav(`learn/article/${d.id}`)}>
-                  <td className="td mono truncate max-w-[140px]" title={d.title}>{d.project_name}</td>
-                  <td className="td whitespace-nowrap">{fmtDate(d.doc_date)}</td>
-                  <td className="td">{LANG[d.original_language]?.slice(0, 7) ?? d.original_language}</td>
-                  <td className="td"><Chip tone={d.stage === "Review" ? "blue" : "green"}>{d.stage === "Review" ? "Awaiting" : "Done"}</Chip></td>
-                </tr>))}</tbody>
-            </table>
-          </div>
-        </Card>
+    <>
+      <PageHead title={`Good to see you, ${first}`}
+        sub={user.role === "founder" ? `${user.startups.join(", ")} · what the hub knows that can help you` : "The incubation hub's memory at a glance"}
+        right={<><button className="btn" onClick={() => go("/library?upload=1")}><FileText size={16} />Add a document</button>
+          <button className="btn btn-primary" onClick={() => go("/ask")}><MessageSquareText size={16} />Ask Echo</button></>} />
+
+      {data.review && data.review.total > 0 && (
+        <button onClick={() => go("/review")} className="w-full mb-4 rounded-xl border border-[#d6dbff] bg-lav px-4 py-3 flex items-center gap-3 text-left hover:border-brand">
+          <Inbox size={18} className="text-brand" />
+          <span className="flex-1 text-[13.5px] text-[#2f3cab]"><b>{data.review.total}</b> proposals wait for your review —
+            {" "}{data.review.supersede} supersede · {data.review.contradiction} contradiction · {data.review.cemetery} cemetery · {data.review.lesson} lesson · {data.review.verify} to verify</span>
+          <span className="text-brand text-[13px] font-medium">Open inbox →</span>
+        </button>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <Stat label="Documents you can read" value={c.documents} sub={c.failed ? `${c.failed} failed to process` : "all processed"} icon={<BookOpen size={18} />} />
+        <Stat label="Decisions remembered" value={c.decisions} sub={`${c.superseded} superseded · ${c.contested} contested`} icon={<GitMerge size={18} />} />
+        <Stat label="Forgotten knowledge found for you" value={c.discoveries} sub={`${data.discovery_feedback.useful} rated useful`} tone="good" icon={<Radar size={18} />} />
+        <Stat label="Cemetery records · lessons" value={`${c.cemetery} · ${c.lessons}`} sub="stopped ideas you can learn from" tone="warn" icon={<Archive size={18} />} />
       </div>
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_440px] gap-3 mb-3">
-        <Card title="Memory trend — rejections & constraint changes" right={<Seg value={kind} onChange={setKind} options={[{ value: "line", label: "↗ Line" }, { value: "bar", label: "▆ Bar" }]} />}>
-          <div className="mono text-[11.5px] text-faint px-4 pt-2 flex flex-wrap gap-4">
-            <span>{trendLabels[0]} → {trendLabels[trendLabels.length - 1]}</span>
-            <span className="ml-auto"><span style={{ color: "#1f3a5f" }}>— memories</span> · <span style={{ color: "#d92d20" }}>— rejected</span> · <span style={{ color: "#6d28d9" }}>— constraint changes</span> · <span className="text-faint">- - documents</span></span>
-          </div>
-          <div className="px-2 pb-2">
-            <LineChart kind={kind} labels={trendLabels} series={[
-              { name: "memories", color: "#1f3a5f", values: data.trend.map((b: any) => b.memories) },
-              { name: "rejected", color: "#d92d20", values: data.trend.map((b: any) => b.rejected) },
-              { name: "constraints", color: "#6d28d9", values: data.trend.map((b: any) => b.constraint_changes) },
-              { name: "documents", color: "#b8b8b0", values: data.trend.map((b: any) => b.documents), dashed: true },
-            ]} />
-          </div>
-        </Card>
-        <Card title="Knowledge profile" right={<Seg value={profile} onChange={setProfile} options={[{ value: "type", label: "By type" }, { value: "space", label: "Rejections by space" }]} />}>
-          <div className="mono text-[11.5px] text-faint px-4 pt-2">{profile === "type" ? `${k.memories} memories by type` : "red: rejected · navy: all memories"}</div>
-          <div className="p-2">{radarAxes.length >= 3 ? <Radar axes={radarAxes} values={radarVals} compare={radarCmp} /> : <div className="text-faint text-center py-10 text-[13px]">Needs at least three spaces.</div>}</div>
-        </Card>
-      </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <Card title="Memories by space">
-          <div className="px-4 py-3 space-y-2">
-            {data.by_space.map((s: any) => (
-              <div key={s.space} className="flex items-center gap-2 text-[12.5px]">
-                <button className="w-44 text-right truncate link" onClick={() => nav(`learn/space/${encodeURIComponent(s.space)}`)}>{s.space}</button>
-                <div className="flex-1 h-3 flex bg-[#f3f3f0]">
-                  {types.map((t) => s[t] ? <div key={t} title={`${TYPE_LABEL[t]}: ${s[t]}`} style={{ width: `${(s[t] / Math.max(...data.by_space.map((x: any) => x.total))) * 100}%`, background: TYPE_COLOR[t] }} /> : null)}
-                </div>
-                <span className="mono w-6 text-right">{s.total}</span>
-              </div>
+
+      <div className="grid lg:grid-cols-[1.4fr_1fr] gap-4">
+        <Card title="Recent decisions and changes" sub="from the documents you can read" right={<button className="link text-[13px]" onClick={() => go("/timeline")}>Timeline →</button>}>
+          <ul>
+            {data.recent_memory.map((m: any) => (
+              <li key={m.id} className="px-5 py-3 border-b border-line last:border-0">
+                <div className="flex items-center gap-2 mb-1"><KindChip kind={m.kind} /><StatusChip status={m.status} />
+                  <span className="text-[12px] text-faint">{m.startup ?? "Hub"} · {fmtDate(m.valid_from)}</span></div>
+                <div className="text-[13.5px]">{m.statement}</div>
+                {m.why && <div className="text-[12.5px] text-muted mt-0.5">Why: {m.why}</div>}
+              </li>
             ))}
-          </div>
+            {!data.recent_memory.length && <Empty>No decisions recorded yet.</Empty>}
+          </ul>
         </Card>
-        <Card title="Languages of source documents">
-          <HBars labelWidth={140} color="#15803d" data={data.languages.map((l: any) => ({ label: LANG[l.language] ?? l.language, value: l.count }))} />
-        </Card>
+        <div className="space-y-4">
+          <Card title="Knowledge by startup">
+            <Bars data={data.by_startup.filter((s: any) => s.documents > 0).map((s: any) => ({ label: s.startup, value: s.documents }))} />
+          </Card>
+          <Card title="Recently added" right={<button className="link text-[13px]" onClick={() => go("/library")}>Library →</button>}>
+            <ul>
+              {data.recent_documents.map((d: any) => (
+                <li key={d.id} className="px-5 py-2.5 border-b border-line last:border-0 flex items-center gap-2">
+                  <FileText size={15} className="text-faint shrink-0" />
+                  <button className="flex-1 min-w-0 text-left text-[13px] truncate hover:text-brand" onClick={() => go(`/library?doc=${d.id}`)}>{d.title}</button>
+                  <VisChip v={d.visibility} />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
       </div>
-    </div>
+
+      <div className="grid md:grid-cols-3 gap-3 mt-4">
+        {[
+          { icon: <Radar size={18} />, title: "Has anyone seen this before?", text: "Describe a problem and Echo checks every startup's history for the same mechanism.", path: "/discover" },
+          { icon: <TriangleAlert size={18} />, title: "Before you start an idea", text: "See if the hub tried it, why it stopped, and what has changed since.", path: "/cemetery" },
+          { icon: <Lightbulb size={18} />, title: "Share a lesson", text: "Lessons are published to the hub after the programme manager approves them.", path: "/cemetery?tab=lessons" },
+        ].map((t) => (
+          <button key={t.title} className="card p-4 text-left hover:border-brand transition-colors" onClick={() => go(t.path)}>
+            <div className="w-9 h-9 rounded-lg bg-lav text-brand flex items-center justify-center mb-2">{t.icon}</div>
+            <div className="font-medium text-[14px]">{t.title}</div>
+            <div className="text-[12.5px] text-muted mt-0.5">{t.text}</div>
+          </button>
+        ))}
+      </div>
+      <p className="text-[12px] text-faint mt-4"><Chip>SAMPLE</Chip> Every startup, person and number in the demo data is fictional.</p>
+    </>
   );
 }

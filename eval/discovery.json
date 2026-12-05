@@ -1,0 +1,118 @@
+{
+ "label": "SAMPLE discovery cases. 'applicable' lists documents (issues) or cemetery source documents (ideas) that must be judged applicable; 'rejected' lists look-alikes that must not be.",
+ "cases": [
+  {
+   "id": "d01",
+   "as": "founder",
+   "kind": "issue",
+   "startup": "AgroSense",
+   "text": "At 12 of our 40 pilot farms the dashboard has gaps between 4 am and 7 am. The nodes look silent, then readings arrive in a burst. Affected farms are on gateways with the smaller 7 Ah battery. LoRa sensors, solar gateways.",
+   "applicable": [
+    "vitallink-04-field-report-telemetry-fix.docx"
+   ],
+   "rejected": [
+    "learnloop-03-engagement-report.md"
+   ]
+  },
+  {
+   "id": "d02",
+   "as": "founder",
+   "kind": "issue",
+   "startup": "AgroSense",
+   "text": "Our soil sensor gateway modem stops reporting overnight and reconnects only in daylight; the solar battery runs low before dawn.",
+   "applicable": [
+    "vitallink-04-field-report-telemetry-fix.docx"
+   ],
+   "rejected": [
+    "learnloop-03-engagement-report.md"
+   ]
+  },
+  {
+   "id": "d03",
+   "as": "founder",
+   "kind": "issue",
+   "startup": "AgroSense",
+   "text": "Farmers go quiet on the app in the evening and engagement drops after 9 pm; they stop checking the irrigation advice.",
+   "applicable": [],
+   "rejected": [
+    "vitallink-04-field-report-telemetry-fix.docx"
+   ]
+  },
+  {
+   "id": "d04",
+   "as": "founder",
+   "kind": "idea",
+   "startup": "AgroSense",
+   "text": "Use two refrigerated electric e-rickshaws to collect vegetables from pilot farms and deliver to the market, keeping the cold chain for fresh produce.",
+   "applicable": [
+    "greenhaul-03-pause-retrospective.docx"
+   ],
+   "rejected": []
+  },
+  {
+   "id": "d05",
+   "as": "founder",
+   "kind": "idea",
+   "startup": "AgroSense",
+   "text": "Add an AI model that detects crop disease from audio recordings of insects in noisy fields using machine learning.",
+   "applicable": [],
+   "rejected": [
+    "greenhaul-03-pause-retrospective.docx"
+   ]
+  },
+  {
+   "id": "d06",
+   "as": "learnloop",
+   "kind": "idea",
+   "startup": "LearnLoop",
+   "text": "Launch an electric delivery van service with insulated cold storage boxes for perishable canteen produce.",
+   "applicable": [
+    "greenhaul-03-pause-retrospective.docx"
+   ],
+   "rejected": []
+  },
+  {
+   "id": "d07",
+   "as": "paykirana",
+   "kind": "issue",
+   "startup": "PayKirana",
+   "text": "Our shop payment terminals lose connection to the bank API at night and transactions are delayed until morning.",
+   "applicable": [],
+   "rejected": [
+    "vitallink-04-field-report-telemetry-fix.docx"
+   ]
+  },
+  {
+   "id": "d08",
+   "as": "mentor",
+   "kind": "issue",
+   "startup": "AgroSense",
+   "text": "Gateway telemetry dropouts: GSM modem browns out on low voltage before sunrise, data missing for hours.",
+   "applicable": [
+    "vitallink-04-field-report-telemetry-fix.docx"
+   ],
+   "rejected": []
+  },
+  {
+   "id": "d09",
+   "as": "vitallink",
+   "kind": "issue",
+   "startup": "VitalLink",
+   "text": "Students in our clinic training programme go silent after evening sessions and stop attending study circles.",
+   "applicable": [],
+   "rejected": []
+  },
+  {
+   "id": "d10",
+   "as": "founder",
+   "kind": "idea",
+   "startup": "AgroSense",
+   "text": "Run a cough screening classifier on farm workers' wearables to flag respiratory illness from noisy audio.",
+   "applicable": [
+    "vitallink-03-cough-screening-retrospective.md"
+   ],
+   "rejected": [],
+   "note": "a real warning: the cough screening record failed on noisy audio, the same risk this idea carries"
+  }
+ ]
+}

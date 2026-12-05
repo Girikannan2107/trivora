@@ -1,4 +1,4 @@
-"""Persistence: one SQLAlchemy schema that runs on SQLite (local, Vercel /tmp) or Postgres.
+"""Persistence: one SQLAlchemy schema that runs on SQLite (local, serverless /tmp) or Postgres.
 
 Timestamps are stored as UTC ISO-8601 strings (``2026-01-31T09:15:00+00:00``) so they sort
 the same on every backend; JSON columns hold lists and dicts (embeddings included).
@@ -21,7 +21,10 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    and_,
     create_engine,
+    or_,
+    literal,
     delete,
     func,
     insert,
@@ -34,13 +37,17 @@ from .config import get_settings
 
 metadata = MetaData()
 
+# ---- people and organisation ------------------------------------------------
+
 users = Table(
     "users", metadata,
     Column("id", String(36), primary_key=True),
     Column("username", String(64), unique=True, nullable=False),
     Column("full_name", String(200), nullable=False),
     Column("email", String(200), default=""),
-    Column("role", String(20), nullable=False),  # admin | analyst | learner
+    Column("role", String(20), nullable=False),  # admin | manager | mentor | founder
+    Column("startups", JSON, default=list),      # founder: own startup; mentor: assigned startups
+    Column("title", String(200), default=""),
     Column("password_hash", String(200), nullable=False),
     Column("active", Boolean, default=True),
     Column("failed_attempts", Integer, default=0),
@@ -56,76 +63,108 @@ signins = Table(
     Column("username", String(64), nullable=False),
     Column("at", String(40), nullable=False),
     Column("success", Boolean, nullable=False),
-    Column("workspace", String(20), default=""),
     Column("detail", String(200), default=""),
 )
+
+startups = Table(
+    "startups", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("name", String(120), unique=True, nullable=False),
+    Column("cohort", String(60), nullable=False),
+    Column("sector", String(120), default=""),
+    Column("summary", Text, default=""),
+    Column("status", String(30), default="active"),  # active | graduated | paused | closed
+    Column("contact", String(200), default=""),
+)
+
+# ---- documents, chunks and knowledge units ------------------------------------
+# visibility: private (owner + manager) | shared (owner's startup, its mentors, manager) | programme
 
 documents = Table(
     "documents", metadata,
     Column("id", String(36), primary_key=True),
     Column("title", String(400), nullable=False),
-    Column("source_type", String(20), nullable=False),
     Column("filename", String(400), default=""),
-    Column("project_name", String(200), nullable=False),  # = Space
-    Column("team_name", String(200), nullable=False),      # = mentor pod / track
-    Column("author", String(200), default="Unknown"),
+    Column("file_hash", String(64), index=True),
+    Column("source_type", String(20), nullable=False),  # pdf | docx | pptx | md | txt | transcript | email | text
+    Column("template", String(20), default="general"),  # general | meeting | email | report | table | presentation
+    Column("startup", String(120), nullable=True, index=True),  # NULL = hub-wide
+    Column("cohort", String(60), default=""),
+    Column("author", String(200), default="unknown"),
+    Column("owner", String(64), nullable=False),
+    Column("visibility", String(20), nullable=False, default="shared"),
     Column("original_language", String(20), default="en"),
     Column("raw_text", Text, nullable=False),
-    Column("translated_text", Text, nullable=False),
-    Column("doc_date", String(40), nullable=False),
+    Column("text", Text, nullable=False),  # English text used for retrieval
+    Column("doc_date", String(40), nullable=True),  # NULL = date unknown
     Column("created_at", String(40), nullable=False),
-    Column("uploaded_by", String(64), default="system"),
+    Column("stage", String(30), default="Queued"),  # Queued | Processing | Ready | Failed
+    Column("error", Text, default=""),
     Column("run_id", String(36), nullable=True),
-    Column("stage", String(30), default="Completed"),
-    Column("entities", JSON, default=list),
+    Column("sample", Boolean, default=False),
 )
 
-memories = Table(
-    "memories", metadata,
+chunks = Table(
+    "chunks", metadata,
     Column("id", String(36), primary_key=True),
-    Column("document_id", String(36), nullable=False),
-    Column("memory_type", String(30), nullable=False),
-    Column("summary", Text, nullable=False),
-    Column("rationale_or_constraint", Text, nullable=False),
-    Column("status", String(30), default="ACTIVE"),
-    Column("project_name", String(200), nullable=False),
-    Column("team_name", String(200), nullable=False),
-    Column("memory_date", String(40), nullable=False),
-    Column("confidence_score", Float, nullable=False),
-    Column("verified", Boolean, default=False),
+    Column("document_id", String(36), nullable=False, index=True),
+    Column("ord", Integer, nullable=False),
+    Column("section", String(300), default=""),
+    Column("page", Integer, nullable=True),
+    Column("text", Text, nullable=False),
     Column("embedding", JSON, nullable=True),
     Column("embed_signature", String(120), default=""),
-    Column("phrases", JSON, default=list),  # HippoRAG phrase nodes this memory mentions
-    Column("created_at", String(40), nullable=False),
+    Column("phrases", JSON, default=list),
+    Column("edited", Boolean, default=False),
+)
+
+memories = Table(  # knowledge units: decisions, issues, solutions, lessons, stops, changes, facts, events
+    "memories", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("document_id", String(36), nullable=False, index=True),
+    Column("chunk_id", String(36), nullable=True),
+    Column("kind", String(20), nullable=False),
+    Column("statement", Text, nullable=False),
+    Column("why", Text, default=""),  # rationale / root cause / reason; "" = not stated
+    Column("who", String(300), default="unknown"),
+    Column("alternatives", Text, default=""),
+    Column("status", String(20), default="active"),  # active | superseded | contested | revoked
+    Column("startup", String(120), nullable=True, index=True),
+    Column("valid_from", String(40), nullable=True),  # NULL = unknown
+    Column("invalid_at", String(40), nullable=True),
+    Column("recorded_at", String(40), nullable=False),
+    Column("confidence", Float, default=0.7),
+    Column("concepts", JSON, default=list),
+    Column("technologies", JSON, default=list),
+    Column("verified", Boolean, default=False),
 )
 
 edges = Table(
     "edges", metadata,
     Column("id", String(36), primary_key=True),
-    Column("source_memory_id", String(36), nullable=False),
-    Column("target_memory_id", String(36), nullable=False),
-    Column("relation_type", String(40), nullable=False),
-    Column("reasoning", Text, nullable=False),
+    Column("source_id", String(36), nullable=False, index=True),  # memory id
+    Column("target_id", String(36), nullable=False, index=True),  # memory id (or cemetery id for revived_as)
+    Column("relation", String(30), nullable=False),  # supersedes | contradicts | similar_to | lesson_from | revived_as | solves
+    Column("reasoning", Text, default=""),
+    Column("created_by", String(64), default="engine"),
     Column("created_at", String(40), nullable=False),
-    Column("confirmed_by", String(64), default=""),
     Column("proposal_id", String(36), nullable=True),
 )
 
-# Review queue: nothing the engine proposes changes the memory graph until a person decides.
+# ---- review inbox ---------------------------------------------------------------
+
 proposals = Table(
     "proposals", metadata,
     Column("id", String(36), primary_key=True),
     Column("ref", String(20), nullable=False),
-    Column("kind", String(20), nullable=False),  # evolution | memory
-    Column("trigger", String(30), nullable=False),  # supersede | invalidate | solves | thin_evidence
-    Column("source_memory_id", String(36), nullable=False),
-    Column("target_memory_id", String(36), nullable=True),
-    Column("relation_type", String(40), nullable=True),
-    Column("target_new_status", String(30), nullable=True),
+    Column("kind", String(20), nullable=False),  # supersede | contradiction | cemetery | lesson | verify
+    Column("source_id", String(36), nullable=True),
+    Column("target_id", String(36), nullable=True),
+    Column("payload", JSON, default=dict),
     Column("reasoning", Text, default=""),
     Column("score", Float, default=0.0),
     Column("engine", String(30), default="heuristic"),
-    Column("state", String(20), default="open"),  # open | need_info | confirmed | rejected
+    Column("state", String(20), default="open"),  # open | need_info | confirmed | rejected | closed
     Column("created_at", String(40), nullable=False),
     Column("run_id", String(36), nullable=True),
 )
@@ -133,20 +172,156 @@ proposals = Table(
 decisions = Table(
     "decisions", metadata,
     Column("id", String(36), primary_key=True),
-    Column("proposal_id", String(36), nullable=False),
+    Column("proposal_id", String(36), nullable=False, index=True),
     Column("decision", String(20), nullable=False),  # confirm | reject | need_info
     Column("note", Text, default=""),
     Column("decided_by", String(64), nullable=False),
     Column("decided_at", String(40), nullable=False),
-    Column("engine_said", String(60), default=""),
-    Column("overturned", Boolean, default=False),
     Column("standing", Boolean, default=True),
+)
+
+# ---- Knowledge Cemetery and lessons --------------------------------------------
+
+cemetery = Table(
+    "cemetery", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("ref", String(20), nullable=False),
+    Column("idea", String(400), nullable=False),
+    Column("startup", String(120), nullable=True, index=True),
+    Column("cohort", String(60), default=""),
+    Column("started", String(40), nullable=True),
+    Column("stopped", String(40), nullable=True),
+    Column("status", String(20), default="discontinued"),  # failed | abandoned | paused | discontinued | rejected
+    Column("goal", Text, default="unknown"),
+    Column("tried", Text, default="unknown"),
+    Column("why_stopped", Text, default="unknown"),
+    Column("reason", String(20), default="unknown"),  # technical | funding | market | team | regulation | timing | other | unknown
+    Column("worked", Text, default="unknown"),
+    Column("failed", Text, default="unknown"),
+    Column("lessons", Text, default="unknown"),
+    Column("assets", Text, default="unknown"),
+    Column("viable_now", Text, default="unknown"),
+    Column("contact", String(200), default="unknown"),
+    Column("sources", JSON, default=list),  # [{memory_id, chunk_id, document_id}]
+    Column("concepts", JSON, default=list),
+    Column("visibility", String(20), default="programme"),
+    Column("owner", String(64), default="system"),
+    Column("state", String(20), default="proposed"),  # proposed | published | rejected
+    Column("confirmed_by", String(64), default=""),
+    Column("created_at", String(40), nullable=False),
+)
+
+lessons = Table(
+    "lessons", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("text", Text, nullable=False),
+    Column("context", Text, default=""),
+    Column("owner", String(64), nullable=False),
+    Column("startup", String(120), nullable=True),
+    Column("source_memory_id", String(36), nullable=True),  # NULL for lessons published from a private record
+    Column("visibility", String(20), default="programme"),
+    Column("status", String(20), default="draft"),  # draft | owner_approved | published | rejected
+    Column("owner_approved", Boolean, default=False),
+    Column("manager_approved", Boolean, default=False),
+    Column("helped", Integer, default=0),
+    Column("not_helped", Integer, default=0),
+    Column("recommended", Integer, default=0),
+    Column("created_at", String(40), nullable=False),
+)
+
+# ---- Forgotten Knowledge Discovery ---------------------------------------------
+
+discoveries = Table(
+    "discoveries", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("item_id", String(36), nullable=False, index=True),  # the new memory that triggered discovery
+    Column("match_type", String(20), nullable=False),  # memory | cemetery | lesson
+    Column("match_id", String(36), nullable=False),
+    Column("category", String(30), nullable=False),  # past_solution | decision_rediscussed | recurring_problem | cemetery_warning | unused_lesson
+    Column("verdict", String(20), nullable=False),  # applicable | not_applicable
+    Column("score", Float, default=0.0),
+    Column("confidence", Float, default=0.0),
+    Column("why", Text, default=""),
+    Column("differs", Text, default=""),
+    Column("what_done", Text, default=""),
+    Column("outcome", Text, default=""),
+    Column("evidence", JSON, default=list),  # chunk ids, validated against those supplied
+    Column("contact", String(200), default=""),
+    Column("engine", String(30), default="heuristic"),
+    Column("recipient", String(64), nullable=False),
+    Column("feedback", String(20), default=""),  # useful | not_useful
+    Column("feedback_by", String(64), default=""),
+    Column("created_at", String(40), nullable=False),
+    Column("run_id", String(36), nullable=True),
+)
+
+notifications = Table(
+    "notifications", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("username", String(64), nullable=False, index=True),
+    Column("kind", String(30), nullable=False),
+    Column("title", String(300), nullable=False),
+    Column("body", Text, default=""),
+    Column("link", String(300), default=""),
+    Column("ref_id", String(36), nullable=True),
+    Column("created_at", String(40), nullable=False),
+    Column("read", Boolean, default=False),
+)
+
+# ---- Ask Echo -------------------------------------------------------------------
+
+conversations = Table(
+    "conversations", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("username", String(64), nullable=False, index=True),
+    Column("title", String(300), nullable=False),
+    Column("created_at", String(40), nullable=False),
+    Column("updated_at", String(40), nullable=False),
+)
+
+messages = Table(
+    "messages", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("conversation_id", String(36), nullable=False, index=True),
+    Column("role", String(12), nullable=False),  # user | assistant
+    Column("content", Text, nullable=False),
+    Column("meta", JSON, default=dict),  # citations, rewritten query, follow-ups, mode, run id
+    Column("created_at", String(40), nullable=False),
+)
+
+# ---- operations -----------------------------------------------------------------
+
+revisions = Table(
+    "revisions", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("chunk_id", String(36), nullable=False, index=True),
+    Column("before", Text, nullable=False),
+    Column("after", Text, nullable=False),
+    Column("by", String(64), nullable=False),
+    Column("at", String(40), nullable=False),
+    Column("note", Text, default=""),
+)
+
+llm_calls = Table(
+    "llm_calls", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("at", String(40), nullable=False),
+    Column("purpose", String(40), nullable=False),
+    Column("model", String(120), nullable=False),
+    Column("input_tokens", Integer, default=0),
+    Column("output_tokens", Integer, default=0),
+    Column("cost_usd", Float, default=0.0),
+    Column("latency_ms", Integer, default=0),
+    Column("ok", Boolean, default=True),
+    Column("detail", String(300), default=""),
+    Column("cache_key", String(64), default="", index=True),
+    Column("response", Text, default=""),
 )
 
 runs = Table(
     "runs", metadata,
     Column("id", String(36), primary_key=True),
-    Column("experiment", String(60), nullable=False),  # ingestion | retrieval | evaluation | maintenance
+    Column("experiment", String(60), nullable=False),  # ingestion | retrieval | discovery | evaluation | maintenance
     Column("name", String(300), nullable=False),
     Column("status", String(20), nullable=False),  # RUNNING | FINISHED | FAILED
     Column("started_at", String(40), nullable=False),
@@ -191,29 +366,9 @@ app_settings = Table(
     Column("value", JSON, nullable=False),
 )
 
-courses = Table(
-    "courses", metadata,
-    Column("id", String(36), primary_key=True),
-    Column("title", String(300), nullable=False),
-    Column("description", Text, default=""),
-    Column("space", String(200), nullable=True),
-    Column("lessons", JSON, default=list),  # [{id, title, memory_ids, document_id}]
-    Column("created_by", String(64), default="system"),
-    Column("created_at", String(40), nullable=False),
-)
-
-progress = Table(
-    "progress", metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("username", String(64), nullable=False),
-    Column("course_id", String(36), nullable=False),
-    Column("lesson_id", String(60), nullable=False),
-    Column("completed_at", String(40), nullable=False),
-    Column("correct", Boolean, nullable=True),
-)
-
-ALL_TABLES = [users, signins, documents, memories, edges, proposals, decisions, runs,
-              audit, syslog, app_settings, courses, progress]
+ALL_TABLES = [users, signins, startups, documents, chunks, memories, edges, proposals, decisions, cemetery,
+              lessons, discoveries, notifications, conversations, messages, revisions, llm_calls, runs, audit,
+              syslog, app_settings]
 
 _engine: Optional[Engine] = None
 _lock = threading.Lock()
@@ -232,10 +387,15 @@ def get_engine() -> Engine:
         return _engine
 
 
-def reset_engine_for_tests(url: str) -> Engine:
+def reset_engine(url: Optional[str] = None) -> Engine:
+    """Point the app at another database (evaluation runs use a throw-away SQLite file)."""
     global _engine
     with _lock:
-        _engine = create_engine(url, future=True, connect_args={"check_same_thread": False})
+        url = url or get_settings().database_url
+        kwargs: Dict[str, Any] = {"future": True, "pool_pre_ping": True}
+        if url.startswith("sqlite"):
+            kwargs["connect_args"] = {"check_same_thread": False}
+        _engine = create_engine(url, **kwargs)
         metadata.create_all(_engine)
         return _engine
 
@@ -246,6 +406,8 @@ def backend_label() -> str:
         return "SQLite · " + url.split("///", 1)[-1]
     if "supabase" in url:
         return "PostgreSQL · Supabase"
+    if "database.cloud.databricks" in url or "lakebase" in url:
+        return "PostgreSQL · Databricks Lakebase"
     if "neon" in url:
         return "PostgreSQL · Neon"
     return "PostgreSQL"
@@ -320,9 +482,10 @@ def wipe_all() -> None:
 
 
 __all__ = [
-    "users", "signins", "documents", "memories", "edges", "proposals", "decisions", "runs",
-    "audit", "syslog", "app_settings", "courses", "progress",
+    "users", "signins", "startups", "documents", "chunks", "memories", "edges", "proposals", "decisions",
+    "cemetery", "lessons", "discoveries", "notifications", "conversations", "messages", "revisions",
+    "llm_calls", "runs", "audit", "syslog", "app_settings",
     "get_engine", "new_id", "utc_now", "iso", "parse_iso", "rows", "one", "scalar", "execute",
     "insert_row", "insert_many", "count", "wipe_all", "select", "update", "delete", "insert",
-    "backend_label", "func",
+    "backend_label", "func", "and_", "or_", "literal", "reset_engine",
 ]

@@ -1,0 +1,20 @@
+# Local, all-in-one: Postgres + Echo (API and built web app) on http://localhost:8000
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: echo
+      POSTGRES_USER: echo
+      POSTGRES_PASSWORD: echo-local-only
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "echo"], interval: 5s, retries: 10 }
+  echo:
+    build: .
+    ports: ["8000:8000"]
+    env_file: [{ path: .env, required: false }]
+    environment:
+      DATABASE_URL: postgresql://echo:echo-local-only@db:5432/echo
+      SESSION_SECRET: ${SESSION_SECRET:-local-dev-secret-change-me-please-32ch}
+    depends_on: { db: { condition: service_healthy } }
+volumes:
+  pgdata:

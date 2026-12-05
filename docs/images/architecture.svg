@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <title>Echo architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#64748B"/></marker>
+    <style>
+      .t{font-size:15px;font-weight:600;fill:#0F172A}.s{font-size:12px;fill:#475569}.w{font-size:15px;font-weight:600;fill:#fff}.ws{font-size:12px;fill:#CBD5E1}
+      .l{stroke:#64748B;stroke-width:1.6;fill:none;marker-end:url(#a)}.lab{font-size:11.5px;fill:#334155}
+      .zone{font-size:12px;font-weight:700;letter-spacing:.08em;fill:#64748B}
+    </style>
+  </defs>
+  <rect width="1200" height="760" fill="#F8FAFC"/>
+
+  <!-- Users -->
+  <text x="40" y="44" class="zone">PEOPLE</text>
+  <rect x="40" y="58" width="200" height="120" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <text x="58" y="86" class="t">Browser</text>
+  <text x="58" y="108" class="s">Founders · Mentors</text>
+  <text x="58" y="126" class="s">Programme manager · Admin</text>
+  <text x="58" y="150" class="s">HttpOnly echo_session cookie</text>
+  <text x="58" y="166" class="s">no token in JS storage</text>
+
+  <!-- Vercel -->
+  <text x="300" y="44" class="zone">VERCEL</text>
+  <rect x="300" y="58" width="330" height="200" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <rect x="318" y="76" width="294" height="70" rx="10" fill="#EEF0FF"/>
+  <text x="334" y="102" class="t">Web app (React · Vite · Tailwind)</text>
+  <text x="334" y="122" class="s">Ask · Library · Discover · Cemetery ·</text>
+  <text x="334" y="138" class="s">Timeline · Review · Admin</text>
+  <rect x="318" y="160" width="294" height="84" rx="10" fill="#EEF0FF"/>
+  <text x="334" y="186" class="t">/api proxy  (api/index.py)</text>
+  <text x="334" y="206" class="s">cookie → X-Echo-Session header</text>
+  <text x="334" y="222" class="s">service-principal OAuth token (M2M)</text>
+  <text x="334" y="238" class="s">→ Authorization: Bearer …</text>
+
+  <path d="M240 118 H300" class="l"/>
+  <text x="246" y="110" class="lab">HTTPS</text>
+
+  <!-- Databricks -->
+  <text x="690" y="44" class="zone">DATABRICKS</text>
+  <rect x="690" y="58" width="470" height="470" rx="12" fill="#111827"/>
+  <text x="712" y="88" class="w">Databricks App · Echo API (FastAPI)</text>
+  <text x="712" y="108" class="ws">every read filtered by role + visibility in SQL (app/access.py)</text>
+
+  <rect x="712" y="124" width="426" height="118" rx="10" fill="#1F2937"/>
+  <text x="728" y="148" class="w">Ingestion pipeline (one tracked run)</text>
+  <text x="728" y="170" class="ws">parse (pdf · docx · pptx · eml · csv · txt) → translate (Indic)</text>
+  <text x="728" y="188" class="ws">→ chunk → embed → extract memory units → verify (review)</text>
+  <text x="728" y="206" class="ws">→ link: supersede · contradiction → cemetery → discovery</text>
+  <text x="728" y="226" class="ws">chunk edits keep revisions · reprocess · delete · re-embed</text>
+
+  <rect x="712" y="252" width="206" height="128" rx="10" fill="#1F2937"/>
+  <text x="728" y="276" class="w">Hybrid retrieval</text>
+  <text x="728" y="296" class="ws">BM25 + concept expansion</text>
+  <text x="728" y="312" class="ws">dense vectors</text>
+  <text x="728" y="328" class="ws">phrase graph + PPR</text>
+  <text x="728" y="344" class="ws">(HippoRAG idea)</text>
+  <text x="728" y="364" class="ws">RRF fusion → rerank</text>
+
+  <rect x="932" y="252" width="206" height="128" rx="10" fill="#1F2937"/>
+  <text x="948" y="276" class="w">Memory engines</text>
+  <text x="948" y="296" class="ws">Ask Echo (cited, as-of)</text>
+  <text x="948" y="312" class="ws">Decision timeline</text>
+  <text x="948" y="328" class="ws">Forgotten-knowledge</text>
+  <text x="948" y="344" class="ws">Knowledge Cemetery</text>
+  <text x="948" y="364" class="ws">Lessons · notifications</text>
+
+  <rect x="712" y="390" width="426" height="52" rx="10" fill="#1F2937"/>
+  <text x="728" y="412" class="w">Governance</text>
+  <text x="728" y="430" class="ws">sign-in lockout · RBAC · hash-chained audit log · review inbox</text>
+
+  <rect x="712" y="452" width="206" height="60" rx="10" fill="#1F2937"/>
+  <text x="728" y="476" class="w">Managed MLflow</text>
+  <text x="728" y="496" class="ws">runs mirrored (/Shared/echo-*)</text>
+  <rect x="932" y="452" width="206" height="60" rx="10" fill="#1F2937"/>
+  <text x="948" y="476" class="w">Evaluation</text>
+  <text x="948" y="496" class="ws">answers · recall · leaks</text>
+
+  <path d="M630 202 H690" class="l"/>
+  <text x="636" y="194" class="lab">HTTPS</text>
+
+  <!-- Data -->
+  <text x="40" y="330" class="zone">DATA</text>
+  <rect x="40" y="344" width="590" height="184" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <rect x="58" y="362" width="270" height="148" rx="10" fill="#E8F6EF"/>
+  <text x="74" y="388" class="t">Postgres</text>
+  <text x="74" y="408" class="s">Supabase or Databricks Lakebase</text>
+  <text x="74" y="430" class="s">users · startups · documents · chunks</text>
+  <text x="74" y="446" class="s">memories · edges · cemetery · lessons</text>
+  <text x="74" y="462" class="s">discoveries · runs · audit · settings</text>
+  <text x="74" y="488" class="s">(SQLite for local and demo)</text>
+  <rect x="342" y="362" width="270" height="148" rx="10" fill="#FFF4E5"/>
+  <text x="358" y="388" class="t">Optional model APIs</text>
+  <text x="358" y="410" class="s">Gemma (OpenAI-compatible chat):</text>
+  <text x="358" y="426" class="s">extraction · judging · answers</text>
+  <text x="358" y="446" class="s">Gemini embeddings (768-d)</text>
+  <text x="358" y="466" class="s">Sarvam Indic translation</text>
+  <text x="358" y="488" class="s">every reply validated; heuristic fallback</text>
+
+  <path d="M690 420 H630" class="l"/>
+  <text x="640" y="412" class="lab">SQL</text>
+
+  <!-- Leak-safe banner -->
+  <rect x="40" y="560" width="1120" height="170" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <text x="60" y="590" class="t">Who sees what (enforced in the database query, before retrieval, discovery, graph or any model call)</text>
+  <rect x="60" y="606" width="250" height="104" rx="10" fill="#EEF0FF"/>
+  <text x="76" y="632" class="t">Private</text><text x="76" y="652" class="s">the author,</text><text x="76" y="668" class="s">the programme manager</text><text x="76" y="684" class="s">and the platform admin</text>
+  <rect x="326" y="606" width="250" height="104" rx="10" fill="#FFF4E5"/>
+  <text x="342" y="632" class="t">Shared</text><text x="342" y="652" class="s">the startup's founders,</text><text x="342" y="668" class="s">its assigned mentors,</text><text x="342" y="684" class="s">the manager and admin</text>
+  <rect x="592" y="606" width="250" height="104" rx="10" fill="#E8F6EF"/>
+  <text x="608" y="632" class="t">Programme</text><text x="608" y="652" class="s">everyone in the hub</text>
+  <rect x="858" y="606" width="282" height="104" rx="10" fill="#F1F5F9"/>
+  <text x="874" y="632" class="t">Checked by the evaluation</text><text x="874" y="652" class="s">every user × every document,</text><text x="874" y="668" class="s">through search, ask, discovery,</text><text x="874" y="684" class="s">cemetery and timeline</text>
+</svg>

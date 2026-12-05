@@ -1,57 +1,79 @@
-"""TRIVORA API — FastAPI app served by uvicorn locally and by Vercel's Python runtime."""
+"""Echo API — organisational memory for a college incubation hub.
+
+Served by uvicorn (local, Docker), as a Databricks App (``backend/app.yaml``) or by Vercel's Python
+runtime (``api/index.py``). Every knowledge read goes through :mod:`app.access`, so the caller's
+visibility scope is applied in SQL before retrieval, discovery, graph expansion or any LLM call.
+
+Sessions travel in an HttpOnly ``echo_session`` cookie; a proxy (the Vercel front end in front of a
+Databricks App, whose ``Authorization`` header carries the platform token) forwards the same token
+in ``X-Echo-Session``.
+"""
 
 from __future__ import annotations
 
 import csv
 import io
 import json
+import os
 import threading
-from datetime import datetime
-from typing import Any, Dict, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel, Field
 
-from . import db, evaluate, governance, knowledge, learn, overview, review, tracking
+from . import (access, ask as ask_mod, cemetery, db, discovery, governance, memory, overview, pipeline, retrieval,
+               review, tracking)
 from .config import VERSION, get_settings
 from .governance import audit_event, log
-from .models import (AskRequest, CourseCreate, DecideRequest, DejaVuRequest, IngestTextRequest, LoginRequest,
-                     PasswordChange, ProgressRequest, SettingsUpdate, UserCreate, UserUpdate)
-from .ruleset import policy
-from .security import (MAX_FAILED, authenticate, current_user, hash_password, make_token, public_user, require,
-                       verify_password)
+from .security import (MAX_FAILED, ROLE_LABELS, SESSION_COOKIE, authenticate, current_user, hash_password,
+                       make_token, public_user, require, verify_password)
 
 settings = get_settings()
-app = FastAPI(title="TRIVORA API", version=VERSION,
-              description="Incubation Hub knowledge base, institutional memory and déjà vu radar")
-app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins_list, allow_credentials=False,
-                   allow_methods=["*"], allow_headers=["*"])
+app = FastAPI(title="Echo API", version=VERSION,
+              description="Organisational memory for a college incubation hub: Ask Echo, Forgotten Knowledge "
+                          "Discovery, Knowledge Cemetery, decision timeline.")
+if settings.cors_origins_list:
+    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins_list, allow_credentials=True,
+                       allow_methods=["*"], allow_headers=["*"])
 
 _ready = threading.Event()
 _ready_lock = threading.Lock()
 
 
 def ensure_ready() -> None:
-    """Create tables and load demo data once per process (serverless cold starts included)."""
+    """Create tables and load the SAMPLE dataset once per process (serverless cold starts included)."""
     if _ready.is_set():
         return
     with _ready_lock:
         if _ready.is_set():
             return
         db.get_engine()
-        if settings.AUTO_SEED_DEMO and db.count(db.users) == 0:
-            from .seed import seed
-            seed()
+        if settings.AUTO_SEED_DEMO:
+            from .seed import seed_if_empty
+
+            try:
+                seed_if_empty()
+            except Exception as exc:  # keep the API up; the admin console shows the error
+                log("ERROR", "seed", f"{type(exc).__name__}: {exc}"[:500])
         _ready.set()
 
 
 @app.middleware("http")
-async def _init(request: Request, call_next):
-    if request.url.path.startswith("/api") and request.url.path not in {"/api/health"}:
+async def _init_and_headers(request: Request, call_next):
+    if request.url.path.startswith("/api") and request.url.path != "/api/health":
         from starlette.concurrency import run_in_threadpool
+
         await run_in_threadpool(ensure_ready)
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    if request.url.path.startswith("/api"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 @app.exception_handler(ValueError)
@@ -59,39 +81,141 @@ async def _value_error(_: Request, exc: ValueError):
     return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
-Analyst = Depends(require("analyst"))
-Member = Depends(require("analyst", "learner"))
-Admin = Depends(require("admin"))
 Anyone = Depends(current_user)
+Manager = Depends(require("manager", "admin"))
+Admin = Depends(require("admin"))
 
 
-# ---- public ---------------------------------------------------------------
+# ---- request bodies ------------------------------------------------------------
+
+class LoginBody(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class PasswordBody(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=200)
+
+
+class AskBody(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    conversation_id: Optional[str] = None
+    as_of: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    startup: Optional[str] = None
+    baseline: bool = False
+
+
+class TextUpload(BaseModel):
+    title: str = Field(min_length=3, max_length=300)
+    text: str = Field(min_length=20, max_length=200_000)
+    startup: Optional[str] = None
+    visibility: str = "shared"
+    doc_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class VisibilityBody(BaseModel):
+    visibility: str
+
+
+class ChunkEdit(BaseModel):
+    text: str = Field(min_length=10, max_length=20_000)
+    note: str = ""
+
+
+class DecideBody(BaseModel):
+    decision: str
+    note: str = ""
+
+
+class ResolveBody(BaseModel):
+    keep_id: str
+    note: str = ""
+
+
+class CheckBody(BaseModel):
+    text: str = Field(min_length=20, max_length=5000)
+    kind: str = "issue"
+
+
+class FeedbackBody(BaseModel):
+    value: str
+
+
+class LessonBody(BaseModel):
+    text: str = Field(min_length=20, max_length=2000)
+    context: str = ""
+    visibility: str = "programme"
+
+
+class LessonFeedback(BaseModel):
+    helped: bool
+
+
+class ReviveBody(BaseModel):
+    memory_id: str
+
+
+class SettingsBody(BaseModel):
+    values: Dict[str, Any]
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-z0-9_.-]+$")
+    full_name: str = Field(min_length=2, max_length=200)
+    role: str
+    password: str = Field(min_length=8, max_length=200)
+    startups: List[str] = []
+    title: str = ""
+
+
+class UserUpdate(BaseModel):
+    role: Optional[str] = None
+    active: Optional[bool] = None
+    full_name: Optional[str] = None
+    startups: Optional[List[str]] = None
+    reset_password: Optional[str] = Field(default=None, min_length=8)
+
+
+# ---- public --------------------------------------------------------------------
 
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
-    return {"status": "ok", "service": "trivora", "version": VERSION}
+    return {"status": "ok", "service": "echo", "version": VERSION}
 
 
 @app.get("/api/meta")
 def meta() -> Dict[str, Any]:
-    return {
-        "app": settings.APP_NAME, "org": settings.ORG_NAME, "unit": settings.ORG_UNIT, "version": VERSION,
-        "database": db.backend_label(), "ephemeral": settings.is_ephemeral_store,
-        "demo_logins": [{"workspace": "workspace", "username": "mentor", "role": "Program Analyst"},
-                        {"workspace": "workspace", "username": "founder", "role": "Founder / Learner"},
-                        {"workspace": "admin", "username": "admin", "role": "Administrator"}]
-        if settings.AUTO_SEED_DEMO else [],
-        "demo_password": "trivora2026" if settings.AUTO_SEED_DEMO else None,
-        "llm": {"label": settings.GEMMA_MODEL_NAME if (settings.llm_configured and governance.setting("llm_enabled"))
-                else "cue-based extractor", "ok": bool(settings.llm_configured and governance.setting("llm_enabled"))},
-        "lockout": f"After {MAX_FAILED} failed attempts the account is locked for 5 minutes.",
-    }
+    demo = []
+    if settings.SHOW_DEMO_LOGINS and settings.AUTO_SEED_DEMO:
+        from .seed import manifest
+
+        try:
+            demo = [{"username": u["username"], "name": u["full_name"], "role": ROLE_LABELS[u["role"]],
+                     "title": u.get("title", "")} for u in manifest()["users"] if u.get("demo")]
+        except FileNotFoundError:
+            demo = []
+    return {"app": settings.APP_NAME, "org": settings.ORG_NAME, "unit": settings.ORG_UNIT, "version": VERSION,
+            "database": db.backend_label(), "ephemeral": settings.is_ephemeral_store,
+            "demo_logins": demo, "demo_password": settings.DEMO_PASSWORD if demo else None,
+            "sample_data": settings.AUTO_SEED_DEMO,
+            "llm": {"model": settings.GEMMA_MODEL_NAME, "on": bool(settings.llm_configured)},
+            "lockout": f"After {MAX_FAILED} failed attempts the account is locked for 5 minutes."}
+
+
+# ---- auth ----------------------------------------------------------------------
+
+def _set_session(response: Response, token: str) -> None:
+    response.set_cookie(SESSION_COOKIE, token, max_age=settings.TOKEN_HOURS * 3600, httponly=True,
+                        secure=settings.COOKIE_SECURE or settings.APP_ENV == "production", samesite="lax", path="/")
 
 
 @app.post("/api/auth/login")
-def login(body: LoginRequest) -> Dict[str, Any]:
-    u = authenticate(body.username, body.password, body.workspace)
-    return {"token": make_token(u), "user": public_user(u)}
+def login(body: LoginBody, response: Response) -> Dict[str, Any]:
+    u = authenticate(body.username, body.password)
+    token = make_token(u)
+    _set_session(response, token)
+    return {"user": public_user(u), "token": token}
 
 
 @app.get("/api/auth/me")
@@ -100,70 +224,297 @@ def me(user=Anyone) -> Dict[str, Any]:
 
 
 @app.post("/api/auth/logout")
-def logout(user=Anyone) -> Dict[str, str]:
-    audit_event(user["username"], user["role"], "Signed out")
+def logout(response: Response, request: Request) -> Dict[str, str]:
+    try:
+        u = current_user(request)
+        audit_event(u["username"], u["role"], "Signed out")
+    except HTTPException:
+        pass
+    response.delete_cookie(SESSION_COOKIE, path="/")
     return {"ok": "signed out"}
 
 
 @app.post("/api/auth/password")
-def change_password(body: PasswordChange, user=Anyone) -> Dict[str, str]:
+def change_password(body: PasswordBody, user=Anyone) -> Dict[str, str]:
     if not verify_password(body.current_password, user["password_hash"]):
         raise HTTPException(400, "The current password is not right.")
-    db.execute(db.update(db.users).where(db.users.c.id == user["id"]).values(password_hash=hash_password(body.new_password)))
+    db.execute(db.update(db.users).where(db.users.c.id == user["id"]).values(
+        password_hash=hash_password(body.new_password)))
     audit_event(user["username"], user["role"], "Password changed", user["username"])
     return {"ok": "Password changed."}
 
 
 @app.get("/api/profile")
 def profile(user=Anyone) -> Dict[str, Any]:
-    return {
-        "user": public_user(user),
-        "signins": db.rows(db.select(db.signins).where(db.signins.c.username == user["username"])
-                           .order_by(db.signins.c.id.desc()).limit(15)),
-        "activity": db.rows(db.select(db.audit).where(db.audit.c.username == user["username"])
-                            .order_by(db.audit.c.seq.desc()).limit(25)),
-    }
+    return {"user": public_user(user),
+            "signins": db.rows(db.select(db.signins).where(db.signins.c.username == user["username"])
+                               .order_by(db.signins.c.id.desc()).limit(15))}
 
 
-@app.put("/api/profile/prefs")
-def save_prefs(prefs: Dict[str, Any], user=Anyone) -> Dict[str, Any]:
-    merged = {**(user.get("prefs") or {}), **prefs}
-    db.execute(db.update(db.users).where(db.users.c.id == user["id"]).values(prefs=merged))
-    return merged
+# ---- home ----------------------------------------------------------------------
+
+@app.get("/api/dashboard")
+def dashboard(user=Anyone):
+    return overview.dashboard(user)
+
+
+@app.get("/api/startups")
+def startups(user=Anyone):
+    rows = db.rows(db.select(db.startups).order_by(db.startups.c.name))
+    mentors = db.rows(db.select(db.users.c.full_name, db.users.c.startups).where(db.users.c.role == "mentor"))
+    for r in rows:
+        r["mentors"] = [m["full_name"] for m in mentors if r["name"] in (m["startups"] or [])]
+    return rows
 
 
 @app.get("/api/notifications")
-def notifications(user=Anyone) -> Dict[str, Any]:
-    if user["role"] == "admin":
-        failed = db.count(db.runs, db.runs.c.status == "FAILED")
-        warn = db.count(db.syslog, db.syslog.c.level.in_(["WARN", "ERROR"]))
-        return {"count": failed, "items": [{"text": f"{failed} failed run(s) in Flow Track", "to": "flow"}] if failed else [],
-                "warnings": warn}
-    cases = review.list_cases("open") if user["role"] == "analyst" else []
-    items = [{"text": f"{c['ref']} · {c['trigger_label']} · {c['title'][:70]}", "to": f"review/{c['id']}"} for c in cases[:8]]
-    return {"count": len(cases), "items": items}
+def notifications(user=Anyone):
+    items = db.rows(db.select(db.notifications).where(db.notifications.c.username == user["username"])
+                    .order_by(db.notifications.c.created_at.desc()).limit(50))
+    return {"items": items, "unread": sum(1 for n in items if not n["read"])}
 
 
-# ---- workspace ------------------------------------------------------------
-
-@app.get("/api/home")
-def home(user=Member) -> Dict[str, Any]:
-    return overview.home(user)
-
-
-@app.get("/api/dashboard")
-def dashboard(days: Optional[int] = 365, space: Optional[str] = None, trend: str = "month", user=Member):
-    return overview.dashboard(days if days and days > 0 else None, space or None, trend)
+@app.post("/api/notifications/read")
+def notifications_read(user=Anyone):
+    db.execute(db.update(db.notifications).where(db.notifications.c.username == user["username"]).values(read=True))
+    return {"ok": True}
 
 
-@app.get("/api/dashboard/export")
-def dashboard_export(user=Member) -> Response:
-    mems = db.rows(db.select(db.memories.c.memory_date, db.memories.c.project_name, db.memories.c.team_name,
-                             db.memories.c.memory_type, db.memories.c.status, db.memories.c.confidence_score,
-                             db.memories.c.verified, db.memories.c.summary, db.memories.c.rationale_or_constraint)
-                   .order_by(db.memories.c.memory_date.desc()))
-    return _csv(mems, "trivora-memories.csv")
+# ---- library ---------------------------------------------------------------------
 
+@app.get("/api/documents")
+def documents(startup: str = "", q: str = "", stage: str = "", user=Anyone):
+    scope = access.scope_of(user)
+    where = []
+    if startup == "__hub__":
+        where.append(db.documents.c.startup.is_(None))
+    elif startup:
+        where.append(db.documents.c.startup == startup)
+    if stage:
+        where.append(db.documents.c.stage == stage)
+    if q:
+        where.append(db.func.lower(db.documents.c.title).contains(q.lower()))
+    cols = [c for c in db.documents.c if c.name not in ("raw_text", "text")]
+    docs = access.documents(scope, where=where, columns=cols)
+    counts = {r["document_id"]: r["n"] for r in db.rows(
+        db.select(db.chunks.c.document_id, db.func.count().label("n")).group_by(db.chunks.c.document_id))}
+    units = {r["document_id"]: r["n"] for r in db.rows(
+        db.select(db.memories.c.document_id, db.func.count().label("n")).group_by(db.memories.c.document_id))}
+    for d in docs:
+        d["chunks"], d["units"] = counts.get(d["id"], 0), units.get(d["id"], 0)
+        d["can_edit"] = access.can_edit_document(scope, d)
+    return {"items": docs, "visibility_choices": access.visible_upload_choices(scope),
+            "upload_startups": (user.get("startups") or []) if user["role"] in ("founder",) else
+            ([*(user.get("startups") or [])] if user["role"] == "mentor" else [s for s in access.startup_names(scope)]),
+            "can_upload_hub": user["role"] != "founder"}
+
+
+@app.post("/api/documents")
+async def upload(file: UploadFile = File(...), title: str = Form(""), startup: str = Form(""),
+                 visibility: str = Form("shared"), doc_date: str = Form(""), user=Anyone):
+    data = await file.read(settings.MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    from starlette.concurrency import run_in_threadpool
+
+    doc = await run_in_threadpool(pipeline.ingest, user, file.filename or "upload", data, title, startup or None,
+                                  visibility, doc_date or None)
+    return {k: v for k, v in doc.items() if k not in ("raw_text", "text")}
+
+
+@app.post("/api/documents/text")
+def upload_text(body: TextUpload, user=Anyone):
+    doc = pipeline.ingest(user, f"{body.title[:80]}.md", body.text.encode(), body.title, body.startup,
+                          body.visibility, body.doc_date)
+    return {k: v for k, v in doc.items() if k not in ("raw_text", "text")}
+
+
+@app.get("/api/documents/{doc_id}")
+def document(doc_id: str, user=Anyone):
+    scope = access.scope_of(user)
+    d = access.document(scope, doc_id)
+    d["chunks"] = access.chunks(scope, where=[db.chunks.c.document_id == doc_id],
+                                columns=[db.chunks.c.id, db.chunks.c.ord, db.chunks.c.section, db.chunks.c.page,
+                                         db.chunks.c.text, db.chunks.c.edited, db.chunks.c.embed_signature])
+    d["units"] = access.memories(scope, where=[db.memories.c.document_id == doc_id])
+    d["run"] = tracking.get_run(d["run_id"]) if d["run_id"] else None
+    d["can_edit"] = access.can_edit_document(scope, d)
+    d.pop("raw_text", None)
+    return d
+
+
+@app.patch("/api/documents/{doc_id}")
+def document_visibility(doc_id: str, body: VisibilityBody, user=Anyone):
+    return {k: v for k, v in pipeline.change_visibility(user, doc_id, body.visibility).items()
+            if k not in ("raw_text", "text")}
+
+
+@app.delete("/api/documents/{doc_id}")
+def document_delete(doc_id: str, user=Anyone):
+    pipeline.delete_document(user, doc_id)
+    return {"ok": True}
+
+
+@app.post("/api/documents/{doc_id}/reprocess")
+def document_reprocess(doc_id: str, user=Anyone):
+    return {k: v for k, v in pipeline.reprocess(user, doc_id).items() if k not in ("raw_text", "text")}
+
+
+@app.put("/api/chunks/{chunk_id}")
+def chunk_edit(chunk_id: str, body: ChunkEdit, user=Anyone):
+    c = pipeline.edit_chunk(user, chunk_id, body.text, body.note)
+    c.pop("embedding", None)
+    return c
+
+
+@app.get("/api/chunks/{chunk_id}")
+def chunk_get(chunk_id: str, user=Anyone):
+    scope = access.scope_of(user)
+    c = access.chunk(scope, chunk_id)
+    c.pop("embedding", None)
+    d = access.document(scope, c["document_id"])
+    c["document"] = {k: d[k] for k in ("id", "title", "startup", "doc_date", "visibility", "author")}
+    c["revisions"] = db.rows(db.select(db.revisions).where(db.revisions.c.chunk_id == chunk_id)
+                             .order_by(db.revisions.c.at.desc()))
+    return c
+
+
+# ---- Ask Echo and search ----------------------------------------------------------
+
+@app.post("/api/ask")
+def ask(body: AskBody, user=Anyone):
+    return ask_mod.ask(user, body.question, body.conversation_id, body.as_of, body.startup, body.baseline)
+
+
+@app.get("/api/conversations")
+def conversations(user=Anyone):
+    return ask_mod.conversations(user)
+
+
+@app.get("/api/conversations/{conv_id}")
+def conversation(conv_id: str, user=Anyone):
+    return ask_mod.conversation(user, conv_id)
+
+
+@app.delete("/api/conversations/{conv_id}")
+def conversation_delete(conv_id: str, user=Anyone):
+    ask_mod.delete_conversation(user, conv_id)
+    return {"ok": True}
+
+
+@app.get("/api/search")
+def search(q: str, baseline: bool = False, top_k: int = 10, user=Anyone):
+    if len(q.strip()) < 2:
+        raise HTTPException(400, "Type at least two characters.")
+    res = retrieval.search(access.scope_of(user), q, top_k=min(max(top_k, 1), 30), baseline=baseline)
+    return {"hits": [h.public() for h in res.hits], "mode": res.mode, "linked_phrases": res.linked_phrases,
+            "expanded_concepts": res.expanded_concepts, "stats": res.stats, "latency_ms": res.latency_ms}
+
+
+# ---- organisational memory -----------------------------------------------------------
+
+@app.get("/api/memory/timeline")
+def memory_timeline(startup: str = "", kind: str = "", as_of: str = "", user=Anyone):
+    return memory.timeline(access.scope_of(user), startup or None, kind or None, as_of or None)
+
+
+@app.get("/api/memory/facts")
+def memory_facts(as_of: str, startup: str = "", user=Anyone):
+    return memory.facts_as_of(access.scope_of(user), as_of, startup or None)
+
+
+@app.get("/api/memory/contradictions")
+def memory_contradictions(user=Anyone):
+    return memory.contradictions(access.scope_of(user))
+
+
+@app.post("/api/memory/contradictions/{edge_id}/resolve")
+def memory_resolve(edge_id: str, body: ResolveBody, user=Manager):
+    return memory.resolve_contradiction(access.scope_of(user), edge_id, body.keep_id, user, body.note)
+
+
+@app.get("/api/memory/graph")
+def memory_graph(startup: str = "", user=Anyone):
+    return overview.graph(user, startup)
+
+
+@app.get("/api/memory/{memory_id}/history")
+def memory_history(memory_id: str, user=Anyone):
+    return memory.decision_history(access.scope_of(user), memory_id)
+
+
+# ---- Forgotten Knowledge Discovery ------------------------------------------------------
+
+@app.get("/api/discoveries")
+def discoveries(verdict: str = "applicable", item_id: str = "", user=Anyone):
+    return discovery.for_user(user, verdict or None, item_id or None)
+
+
+@app.post("/api/discoveries/{discovery_id}/feedback")
+def discovery_feedback(discovery_id: str, body: FeedbackBody, user=Anyone):
+    return discovery.feedback(user, discovery_id, body.value)
+
+
+@app.post("/api/discover/check")
+def discover_check(body: CheckBody, user=Anyone):
+    return discovery.check_text(user, body.text, body.kind)
+
+
+# ---- Knowledge Cemetery and lessons -------------------------------------------------------
+
+@app.get("/api/cemetery")
+def cemetery_list(q: str = "", reason: str = "", include_proposed: bool = False, user=Anyone):
+    return cemetery.records(access.scope_of(user), include_proposed, q, reason)
+
+
+@app.get("/api/cemetery/{rec_id}")
+def cemetery_get(rec_id: str, user=Anyone):
+    return cemetery.record(access.scope_of(user), rec_id)
+
+
+@app.post("/api/cemetery/{rec_id}/revive")
+def cemetery_revive(rec_id: str, body: ReviveBody, user=Anyone):
+    return cemetery.revive(access.scope_of(user), rec_id, body.memory_id, user)
+
+
+@app.get("/api/lessons")
+def lessons(user=Anyone):
+    return cemetery.lessons(access.scope_of(user))
+
+
+@app.post("/api/lessons")
+def lesson_create(body: LessonBody, user=Anyone):
+    if body.visibility not in access.VISIBILITY:
+        raise HTTPException(400, "Unknown visibility.")
+    return cemetery.propose_lesson(user, body.text, body.context, visibility=body.visibility)
+
+
+@app.post("/api/lessons/{lesson_id}/feedback")
+def lesson_feedback(lesson_id: str, body: LessonFeedback, user=Anyone):
+    return cemetery.lesson_feedback(access.scope_of(user), lesson_id, body.helped)
+
+
+# ---- Review Inbox ---------------------------------------------------------------------
+
+@app.get("/api/review")
+def review_list(state: str = "open", kind: str = "", user=Manager):
+    return review.inbox(user, state, kind or None)
+
+
+@app.get("/api/review/counts")
+def review_counts(user=Manager):
+    return review.counts()
+
+
+@app.post("/api/review/{proposal_id}/decide")
+def review_decide(proposal_id: str, body: DecideBody, user=Manager):
+    return review.decide(proposal_id, body.decision, body.note, user)
+
+
+@app.post("/api/review/{proposal_id}/undo")
+def review_undo(proposal_id: str, user=Manager):
+    return review.undo(proposal_id, user)
+
+
+# ---- administration ---------------------------------------------------------------------
 
 def _csv(rows_: list, filename: str) -> Response:
     buf = io.StringIO()
@@ -171,233 +522,20 @@ def _csv(rows_: list, filename: str) -> Response:
         w = csv.DictWriter(buf, fieldnames=list(rows_[0].keys()))
         w.writeheader()
         for r in rows_:
-            w.writerow({k: (json.dumps(v) if isinstance(v, (list, dict)) else v) for k, v in r.items()})
+            w.writerow({k: json.dumps(v) if isinstance(v, (dict, list)) else v for k, v in r.items()})
     return Response(buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
-
-def _ingest_guard(fn):
-    try:
-        return fn()
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        latest = tracking.list_runs("ingestion", 1)
-        if latest and latest[0]["status"] == "FAILED":
-            db.execute(db.update(db.documents).where(db.documents.c.run_id == latest[0]["id"]).values(stage="Failed"))
-        log("WARN", "pipeline", str(exc))
-        raise HTTPException(422, {"message": str(exc), "run_id": latest[0]["id"] if latest else None})
-
-
-@app.post("/api/ingest")
-async def ingest_file(file: UploadFile = File(...), title: Optional[str] = Form(None),
-                      project_name: str = Form(...), team_name: str = Form(...),
-                      author: str = Form("Program Team"), doc_date: Optional[str] = Form(None), user=Analyst):
-    data = await file.read()
-    if not data:
-        raise HTTPException(400, "The file is empty.")
-    if len(data) > 4_000_000:
-        raise HTTPException(413, "Files up to 4 MB (the hosting limit for one upload).")
-    try:
-        when = datetime.fromisoformat(doc_date.replace("Z", "+00:00")) if doc_date else db.utc_now()
-    except ValueError:
-        when = db.utc_now()
-    from starlette.concurrency import run_in_threadpool
-    from .pipeline import run_ingestion
-
-    def go():
-        return _ingest_guard(lambda: run_ingestion(
-            title=title or file.filename or "Uploaded document", project_name=project_name, team_name=team_name,
-            author=author, doc_date=when, filename=file.filename or "upload.txt", user=user, file_bytes=data))
-    return await run_in_threadpool(go)
-
-
-@app.post("/api/ingest/text")
-def ingest_text(body: IngestTextRequest, user=Analyst):
-    from .pipeline import run_ingestion
-
-    return _ingest_guard(lambda: run_ingestion(
-        title=body.title, project_name=body.project_name, team_name=body.team_name, author=body.author,
-        doc_date=body.doc_date or db.utc_now(), filename=f"{body.title[:50]}.txt", user=user, text=body.content,
-        source_type=body.source_type))
-
-
-@app.get("/api/documents")
-def documents(user=Member):
-    docs = db.rows(db.select(db.documents.c.id, db.documents.c.title, db.documents.c.filename, db.documents.c.source_type,
-                             db.documents.c.project_name, db.documents.c.team_name, db.documents.c.original_language,
-                             db.documents.c.doc_date, db.documents.c.created_at, db.documents.c.stage,
-                             db.documents.c.run_id, db.documents.c.uploaded_by)
-                   .order_by(db.documents.c.created_at.desc()))
-    counts = {}
-    for m in db.rows(db.select(db.memories.c.document_id)):
-        counts[m["document_id"]] = counts.get(m["document_id"], 0) + 1
-    runs = {r["id"]: r for r in db.rows(db.select(db.runs.c.id, db.runs.c.status, db.runs.c.duration_ms, db.runs.c.steps)
-                                        .where(db.runs.c.experiment == "ingestion"))}
-    for d in docs:
-        d["memories"] = counts.get(d["id"], 0)
-        r = runs.get(d["run_id"])
-        d["run_status"] = r["status"] if r else None
-        d["duration_ms"] = r["duration_ms"] if r else None
-        d["ocr"] = next((s["status"] for s in (r["steps"] if r else []) if s["name"] == "Parse / OCR"), None)
-    stage_counts: Dict[str, int] = {}
-    for r in runs.values():
-        for s in r["steps"] or []:
-            key = f"{s['name']}:{s['status']}"
-            stage_counts[key] = stage_counts.get(key, 0) + 1
-    return {"documents": docs, "stage_counts": stage_counts}
-
-
-@app.get("/api/documents/{doc_id}")
-def document(doc_id: str, user=Member):
-    return learn.article(doc_id)
-
-
-@app.get("/api/review")
-def review_list(state: str = "open", q: str = "", trigger: str = "", user=Analyst):
-    cases = review.list_cases(state, q, trigger)
-    return {"cases": cases, "counts": {s: db.count(db.proposals, db.proposals.c.state == s)
-                                       for s in ("open", "need_info", "confirmed", "rejected", "closed")}}
-
-
-@app.get("/api/review/trail")
-def review_trail(reviewer: str = "", decision: str = "", user=Member):
-    return review.decision_trail(reviewer, decision)
-
-
-@app.get("/api/review/trail/export")
-def review_trail_export(user=Member) -> Response:
-    return _csv(review.decision_trail(), "trivora-decision-trail.csv")
-
-
-@app.get("/api/review/{pid}")
-def review_case(pid: str, user=Member):
-    return review.case_detail(pid)
-
-
-@app.post("/api/review/{pid}/decide")
-def review_decide(pid: str, body: DecideRequest, user=Anyone):
-    return review.decide(pid, body.decision, body.note, user)
-
-
-@app.post("/api/review/undo")
-def review_undo(user=Analyst):
-    return review.undo_last(user)
-
-
-@app.post("/api/deja-vu")
-def deja_vu(body: DejaVuRequest, user=Member):
-    return knowledge.deja_vu(body.query_text, body.current_project, body.top_k, user)
-
-
-@app.post("/api/ask")
-def ask(body: AskRequest, user=Member):
-    return knowledge.ask(body, user)
-
-
-@app.get("/api/graph")
-def graph(user=Member):
-    from .hipporag import graph_snapshot
-
-    mems = db.rows(db.select(db.memories))
-    titles = {d["id"]: d["title"] for d in db.rows(db.select(db.documents.c.id, db.documents.c.title))}
-    for m in mems:
-        m.pop("embedding", None)
-        m["doc_title"] = titles.get(m["document_id"], "")
-    pending = db.rows(db.select(db.proposals).where((db.proposals.c.kind == "evolution") &
-                                                    db.proposals.c.state.in_(["open", "need_info"])))
-    return {"nodes": mems, "edges": db.rows(db.select(db.edges)), "pending": pending, "hipporag": graph_snapshot()}
-
-
-@app.get("/api/search")
-def search(q: str, user=Member):
-    ql = q.lower().strip()
-    if len(ql) < 2:
-        return {"articles": [], "memories": [], "spaces": []}
-    docs = [d for d in db.rows(db.select(db.documents.c.id, db.documents.c.title, db.documents.c.project_name,
-                                         db.documents.c.translated_text))
-            if ql in d["title"].lower() or ql in d["translated_text"].lower()][:8]
-    for d in docs:
-        d.pop("translated_text")
-    mems = [m for m in db.rows(db.select(db.memories.c.id, db.memories.c.summary, db.memories.c.project_name,
-                                         db.memories.c.document_id, db.memories.c.memory_type))
-            if ql in m["summary"].lower()][:8]
-    spaces = [s["name"] for s in learn.spaces() if ql in s["name"].lower()]
-    return {"articles": docs, "memories": mems, "spaces": spaces}
-
-
-# ---- learn ----------------------------------------------------------------
-
-@app.get("/api/learn/spaces")
-def learn_spaces(user=Member):
-    return learn.spaces()
-
-
-@app.get("/api/learn/spaces/{name}")
-def learn_space(name: str, user=Member):
-    return learn.space(name)
-
-
-@app.get("/api/learn/courses")
-def learn_courses(user=Member):
-    return learn.list_courses(user["username"])
-
-
-@app.post("/api/learn/courses")
-def learn_course_create(body: CourseCreate, user=Analyst):
-    return learn.create_course(body.model_dump(), user)
-
-
-@app.get("/api/learn/courses/{cid}")
-def learn_course(cid: str, user=Member):
-    return learn.course(cid, user["username"])
-
-
-@app.post("/api/learn/courses/{cid}/progress")
-def learn_progress(cid: str, body: ProgressRequest, user=Member):
-    return learn.record_progress(cid, body.lesson_id, body.answer, user)
-
-
-@app.get("/api/ruleset")
-def ruleset(user=Anyone):
-    return policy()
-
-
-# ---- administration ------------------------------------------------------
 
 @app.get("/api/admin/engines")
 def admin_engines(user=Admin):
     return overview.engines()
 
 
-@app.post("/api/admin/engines/check")
-def admin_check(user=Admin):
-    from .analyzer import GemmaClient
-    from .embeddings import EmbeddingAdapter, EmbeddingUnavailable
-
-    out: Dict[str, Any] = {}
-    g = GemmaClient()
-    if g.is_configured:
-        txt = g.generate_text("Reply with OK.", "ping")
-        out["extractor"] = {"ok": bool(txt), "detail": "answered" if txt else "no answer"}
-    else:
-        out["extractor"] = {"ok": None, "detail": "not configured — cue-based extractor in use"}
-    try:
-        EmbeddingAdapter().embed_text("connection check")
-        out["embeddings"] = {"ok": True, "detail": EmbeddingAdapter().signature}
-    except EmbeddingUnavailable as exc:
-        out["embeddings"] = {"ok": False, "detail": str(exc)}
-    out["tracking"] = tracking.check_mlflow()
-    audit_event(user["username"], user["role"], "Connections checked", "", "",
-                ", ".join(f"{k}: {v.get('ok', v.get('state'))}" for k, v in out.items()))
-    log("INFO", "engines", f"Connection check: {out}")
-    return out
-
-
 @app.get("/api/admin/runs")
 def admin_runs(experiment: Optional[str] = None, limit: int = 100, user=Admin):
-    return {"experiments": tracking.experiment_summary(), "runs": tracking.list_runs(experiment, limit),
-            "mlflow": tracking.check_mlflow() if settings.MLFLOW_TRACKING_URI else {"state": "local"}}
+    return {"runs": tracking.list_runs(experiment, min(limit, 500)), "experiments": tracking.experiment_summary(),
+            "mlflow": tracking.check_mlflow()}
 
 
 @app.get("/api/admin/runs/{run_id}")
@@ -405,26 +543,32 @@ def admin_run(run_id: str, user=Admin):
     r = tracking.get_run(run_id)
     if not r:
         raise HTTPException(404, "No such run.")
-    r["documents"] = db.rows(db.select(db.documents.c.id, db.documents.c.title).where(db.documents.c.run_id == run_id))
-    r["proposals"] = db.rows(db.select(db.proposals.c.id, db.proposals.c.ref, db.proposals.c.trigger,
-                                       db.proposals.c.state).where(db.proposals.c.run_id == run_id))
     return r
 
 
 @app.post("/api/admin/evaluate")
 def admin_evaluate(user=Admin):
-    return evaluate.run_evaluation(user)
+    from . import evaluate
+
+    return evaluate.run(user["username"])
+
+
+@app.get("/api/admin/evaluations")
+def admin_evaluations(user=Admin):
+    return tracking.list_runs("evaluation", 20)
 
 
 @app.get("/api/admin/settings")
 def admin_settings(user=Admin):
     return {"values": governance.get_settings_values(), "defaults": governance.DEFAULT_SETTINGS,
-            "help": governance.SETTING_HELP, "ruleset": policy()}
+            "help": governance.SETTING_HELP}
 
 
 @app.put("/api/admin/settings")
-def admin_settings_save(body: SettingsUpdate, user=Admin):
-    return {"values": governance.update_settings(body.values, user)}
+def admin_settings_save(body: SettingsBody, user=Admin):
+    out = {"values": governance.update_settings(body.values, user)}
+    retrieval.invalidate()
+    return out
 
 
 @app.get("/api/admin/syslog")
@@ -433,42 +577,47 @@ def admin_syslog(level: Optional[str] = None, user=Admin):
 
 
 @app.get("/api/admin/audit")
-def admin_audit(username: str = "", action: str = "", days: int = 0, user=Admin):
+def admin_audit(username: str = "", action: str = "", user=Admin):
     stmt = db.select(db.audit).order_by(db.audit.c.seq.desc())
     if username:
         stmt = stmt.where(db.audit.c.username == username)
     if action:
         stmt = stmt.where(db.audit.c.action == action)
-    if days:
-        from datetime import timedelta
-        stmt = stmt.where(db.audit.c.at >= db.iso(db.utc_now() - timedelta(days=days)))
-    entries = db.rows(stmt.limit(500))
-    return {"entries": entries, "chain": governance.verify_chain(),
+    return {"entries": db.rows(stmt.limit(500)), "chain": governance.verify_chain(),
             "users": sorted({r["username"] for r in db.rows(db.select(db.audit.c.username))}),
             "actions": sorted({r["action"] for r in db.rows(db.select(db.audit.c.action))})}
 
 
-@app.get("/api/admin/audit/verify")
-def admin_audit_verify(user=Admin):
-    return governance.verify_chain()
-
-
 @app.get("/api/admin/audit/export")
 def admin_audit_export(user=Admin) -> Response:
-    return _csv(db.rows(db.select(db.audit).order_by(db.audit.c.seq)), "trivora-audit-log.csv")
+    return _csv(db.rows(db.select(db.audit).order_by(db.audit.c.seq)), "echo-audit-log.csv")
 
 
 @app.get("/api/admin/users")
 def admin_users(user=Admin):
-    return [public_user(u) for u in db.rows(db.select(db.users).order_by(db.users.c.created_at))]
+    return {"users": [public_user(u) for u in db.rows(db.select(db.users).order_by(db.users.c.created_at))],
+            "signins": db.rows(db.select(db.signins).order_by(db.signins.c.id.desc()).limit(50)),
+            "roles": ROLE_LABELS}
+
+
+def _check_role_startups(role: str, startups_: List[str]) -> None:
+    if role not in ROLE_LABELS:
+        raise HTTPException(400, "Unknown role.")
+    known = {r["name"] for r in db.rows(db.select(db.startups.c.name))}
+    if set(startups_) - known:
+        raise HTTPException(400, f"Unknown startup: {', '.join(sorted(set(startups_) - known))}")
+    if role == "founder" and len(startups_) != 1:
+        raise HTTPException(400, "A founder belongs to exactly one startup.")
 
 
 @app.post("/api/admin/users")
 def admin_user_create(body: UserCreate, user=Admin):
     if db.one(db.select(db.users).where(db.func.lower(db.users.c.username) == body.username.lower())):
         raise HTTPException(409, "That username is taken.")
-    u = {"id": db.new_id(), "username": body.username.lower(), "full_name": body.full_name, "email": body.email,
-         "role": body.role, "password_hash": hash_password(body.password), "active": True, "failed_attempts": 0,
+    _check_role_startups(body.role, body.startups)
+    u = {"id": db.new_id(), "username": body.username.lower(), "full_name": body.full_name, "email": "",
+         "role": body.role, "startups": body.startups, "title": body.title,
+         "password_hash": hash_password(body.password), "active": True, "failed_attempts": 0,
          "created_at": db.iso(), "prefs": {}}
     db.insert_row(db.users, u)
     audit_event(user["username"], user["role"], "User created", u["username"], "", body.role)
@@ -483,13 +632,21 @@ def admin_user_update(uid: str, body: UserUpdate, user=Admin):
     if u["id"] == user["id"] and (body.active is False or (body.role and body.role != "admin")):
         raise HTTPException(409, "You cannot disable or demote your own account.")
     values: Dict[str, Any] = {}
+    role = body.role or u["role"]
+    startups_ = body.startups if body.startups is not None else (u["startups"] or [])
+    if body.role or body.startups is not None:
+        _check_role_startups(role, startups_)
     if body.role and body.role != u["role"]:
         values["role"] = body.role
         audit_event(user["username"], user["role"], "Role changed", u["username"], u["role"], body.role)
+    if body.startups is not None and body.startups != (u["startups"] or []):
+        values["startups"] = body.startups
+        audit_event(user["username"], user["role"], "Startups changed", u["username"],
+                    ", ".join(u["startups"] or []), ", ".join(body.startups))
     if body.active is not None and body.active != u["active"]:
         values["active"] = body.active
         audit_event(user["username"], user["role"], "Account " + ("enabled" if body.active else "disabled"),
-                    u["username"], "Active" if u["active"] else "Disabled", "Active" if body.active else "Disabled")
+                    u["username"])
     if body.full_name:
         values["full_name"] = body.full_name
     if body.reset_password:
@@ -497,6 +654,7 @@ def admin_user_update(uid: str, body: UserUpdate, user=Admin):
         audit_event(user["username"], user["role"], "Password reset", u["username"])
     if values:
         db.execute(db.update(db.users).where(db.users.c.id == uid).values(**values))
+        retrieval.invalidate()
     return public_user(db.one(db.select(db.users).where(db.users.c.id == uid)))
 
 
@@ -505,51 +663,44 @@ def admin_data(user=Admin):
     return overview.data_overview()
 
 
-@app.post("/api/admin/data/reindex")
-def admin_reindex(user=Admin):
-    from .embeddings import EmbeddingAdapter, EmbeddingUnavailable
-    from .hipporag import build_graph
-
-    emb = EmbeddingAdapter()
-    with tracking.tracked("maintenance", "Re-index vectors", user["username"], {"signature": emb.signature}) as run:
-        with run.step("Re-embed") as st:
-            stale = db.rows(db.select(db.memories.c.id, db.memories.c.summary, db.memories.c.rationale_or_constraint)
-                            .where((db.memories.c.embed_signature != emb.signature) | db.memories.c.embedding.is_(None)))
-            done, failed = 0, 0
-            for m in stale:
-                try:
-                    v = emb.embed_text(f"{m['summary']}. {m['rationale_or_constraint']}")
-                    db.execute(db.update(db.memories).where(db.memories.c.id == m["id"]).values(
-                        embedding=v, embed_signature=emb.signature))
-                    done += 1
-                except EmbeddingUnavailable:
-                    failed += 1
-            st["detail"] = f"{done} re-embedded · {failed} failed"
-            st["status"] = "failed" if failed else "completed"
-        with run.step("Rebuild graph") as st:
-            g = build_graph(governance.setting("synonym_threshold"), force=True)
-            st["counts"] = g.stats()
-        run.log_metrics({"reembedded": done, "failed": failed})
-    audit_event(user["username"], user["role"], "Vectors re-indexed", "", "", f"{done} re-embedded, {failed} failed")
-    return {"reembedded": done, "failed": failed, "run_id": run.id}
-
-
-@app.get("/api/admin/data/export")
-def admin_export(user=Admin) -> Response:
-    payload = {t.name: db.rows(db.select(t)) for t in db.ALL_TABLES if t.name not in {"users", "signins"}}
-    for m in payload["memories"]:
-        m.pop("embedding", None)
-    audit_event(user["username"], user["role"], "Data exported", "", "", ", ".join(f"{k}: {len(v)}" for k, v in payload.items()))
-    return Response(json.dumps(payload, ensure_ascii=False, indent=1), media_type="application/json",
-                    headers={"Content-Disposition": 'attachment; filename="trivora-export.json"'})
+@app.post("/api/admin/data/reembed")
+def admin_reembed(user=Admin):
+    out = pipeline.reembed_all(user["username"])
+    audit_event(user["username"], user["role"], "Chunks re-embedded", "", "", str(out["chunks"]))
+    return out
 
 
 @app.post("/api/admin/data/reseed")
 def admin_reseed(user=Admin):
     from .seed import seed
 
-    with tracking.tracked("maintenance", "Reload demo data", user["username"]) as run:
-        with run.step("Wipe & seed") as st:
-            out = seed(force=True)
-            st["counts"] = {k: v for k, v in out.items() if isinstance(v, int)}
+    db.wipe_all()
+    retrieval.invalidate()
+    out = seed()
+    audit_event(user["username"], user["role"], "Sample data reloaded", "", "", json.dumps(out))
     return out
+
+
+@app.get("/api/admin/data/export")
+def admin_export(user=Admin) -> Response:
+    payload = {t.name: db.rows(db.select(t)) for t in db.ALL_TABLES if t.name not in {"users", "signins", "llm_calls"}}
+    for c in payload["chunks"]:
+        c.pop("embedding", None)
+    audit_event(user["username"], user["role"], "Data exported")
+    return Response(json.dumps(payload, ensure_ascii=False, indent=1, default=str), media_type="application/json",
+                    headers={"Content-Disposition": 'attachment; filename="echo-export.json"'})
+
+
+# ---- optional: serve the built front end (Docker / all-in-one Databricks App) --------------
+
+STATIC_DIR = Path(os.environ.get("ECHO_STATIC_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
+
+if (STATIC_DIR / "index.html").exists():
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404, "Not found.")
+        target = (STATIC_DIR / path).resolve()
+        if path and target.is_file() and STATIC_DIR.resolve() in target.parents:
+            return FileResponse(target)
+        return FileResponse(STATIC_DIR / "index.html")

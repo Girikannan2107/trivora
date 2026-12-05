@@ -1,11 +1,18 @@
-"""Accounts, sign-in tokens and role checks.
+"""Accounts, sessions and role checks.
 
-One sign-in; the account's role decides the workspace (as in SENTRA):
-* ``analyst``  – Program team / mentor: ingest, review, learn, radar, ask.
-* ``learner``  – Founder: Learn (spaces, articles, courses), radar and ask; no review decisions.
-* ``admin``    – Administration: engines, flow tracking, settings, logs, users, data.
-  Administrators record no review decisions, so platform control and knowledge judgement
-  stay in separate hands.
+One sign-in; the account's role decides what opens:
+
+* ``manager`` – programme manager: everything in the workspace, confirms Cemetery records,
+  approves lessons, resolves contradictions; reads every record.
+* ``mentor``  – reads programme records plus the shared records of the startups they mentor;
+  reviews changes and contradictions for those startups.
+* ``founder`` – reads programme records plus their own startup's shared records.
+* ``admin``   – runs the platform (engines, flow tracking, settings, logs, users, data) and records
+  no knowledge decisions.
+
+A session token travels in an HttpOnly ``echo_session`` cookie (same-origin deployments) or in the
+``X-Echo-Session`` header (the Vercel proxy in front of a Databricks App, where the
+``Authorization`` header carries the Databricks token).
 """
 
 from __future__ import annotations
@@ -19,7 +26,7 @@ import time
 from datetime import timedelta
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, HTTPException, Request
 
 from . import db
 from .config import get_settings
@@ -52,6 +59,10 @@ def _unb64(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
 
 
+SESSION_COOKIE = "echo_session"
+SESSION_HEADER = "x-echo-session"
+
+
 def make_token(user: Dict[str, Any]) -> str:
     s = get_settings()
     header = {"alg": "HS256", "typ": "JWT"}
@@ -61,14 +72,14 @@ def make_token(user: Dict[str, Any]) -> str:
         "exp": int(time.time()) + s.TOKEN_HOURS * 3600,
     }
     signing_input = f"{_b64(json.dumps(header).encode())}.{_b64(json.dumps(payload).encode())}"
-    sig = hmac.new(s.jwt_secret.encode(), signing_input.encode(), hashlib.sha256).digest()
+    sig = hmac.new(s.session_secret.encode(), signing_input.encode(), hashlib.sha256).digest()
     return f"{signing_input}.{_b64(sig)}"
 
 
 def read_token(token: str) -> Optional[Dict[str, Any]]:
     try:
         h, p, sig = token.split(".")
-        expected = hmac.new(get_settings().jwt_secret.encode(), f"{h}.{p}".encode(), hashlib.sha256).digest()
+        expected = hmac.new(get_settings().session_secret.encode(), f"{h}.{p}".encode(), hashlib.sha256).digest()
         if not hmac.compare_digest(_b64(expected), sig):
             return None
         payload = json.loads(_unb64(p))
@@ -87,7 +98,8 @@ def public_user(u: Dict[str, Any]) -> Dict[str, Any]:
         "email": u.get("email") or "",
         "role": u["role"],
         "role_label": ROLE_LABELS.get(u["role"], u["role"]),
-        "workspace": "admin" if u["role"] == "admin" else "workspace",
+        "startups": u.get("startups") or [],
+        "title": u.get("title") or "",
         "active": bool(u.get("active", True)),
         "created_at": u.get("created_at"),
         "last_login": u.get("last_login"),
@@ -96,10 +108,12 @@ def public_user(u: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-ROLE_LABELS = {"admin": "Administrator", "analyst": "Program Analyst", "learner": "Founder / Learner"}
+ROLE_LABELS = {"admin": "Platform Administrator", "manager": "Programme Manager", "mentor": "Mentor",
+               "founder": "Founder"}
+ROLES = tuple(ROLE_LABELS)
 
 
-def authenticate(username: str, password: str, workspace: Optional[str]) -> Dict[str, Any]:
+def authenticate(username: str, password: str) -> Dict[str, Any]:
     """Check a sign-in; lock the account for five minutes after five failures. Every attempt is recorded."""
     from .governance import audit_event, log
 
@@ -108,8 +122,7 @@ def authenticate(username: str, password: str, workspace: Optional[str]) -> Dict
     now = db.utc_now()
 
     def record(success: bool, detail: str) -> None:
-        db.insert_row(db.signins, {"username": uname, "at": db.iso(now), "success": success,
-                                   "workspace": workspace or "", "detail": detail})
+        db.insert_row(db.signins, {"username": uname, "at": db.iso(now), "success": success, "detail": detail})
 
     if not u:
         record(False, "unknown account")
@@ -132,22 +145,31 @@ def authenticate(username: str, password: str, workspace: Optional[str]) -> Dict
         left = MAX_FAILED - failed if failed < MAX_FAILED else 0
         raise HTTPException(401, "Username or password is not right." + (f" {left} attempt(s) left." if left else ""))
 
-    expected_ws = "admin" if u["role"] == "admin" else "workspace"
-    if workspace and workspace != expected_ws:
-        record(False, "wrong workspace")
-        where = "Administration" if expected_ws == "admin" else "the Knowledge workspace"
-        raise HTTPException(403, f"This account signs in to {where}. Use the other tab.")
-
     db.execute(db.update(db.users).where(db.users.c.id == u["id"]).values(
         failed_attempts=0, locked_until=None, last_login=db.iso(now)))
     record(True, "signed in")
-    audit_event(u["username"], u["role"], "Signed in", object_=expected_ws)
+    audit_event(u["username"], u["role"], "Signed in")
     return u
 
 
-def current_user(authorization: str = Header(default="")) -> Dict[str, Any]:
-    token = authorization.removeprefix("Bearer ").strip()
-    payload = read_token(token) if token else None
+def _candidate_tokens(request: Request) -> list:
+    out = []
+    if request.headers.get(SESSION_HEADER):
+        out.append(request.headers[SESSION_HEADER].strip())
+    if request.cookies.get(SESSION_COOKIE):
+        out.append(request.cookies[SESSION_COOKIE])
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        out.append(auth[7:].strip())  # local tools; on Databricks this is the platform token and fails to verify
+    return out
+
+
+def current_user(request: Request) -> Dict[str, Any]:
+    payload = None
+    for token in _candidate_tokens(request):
+        payload = read_token(token)
+        if payload:
+            break
     if not payload:
         raise HTTPException(401, "Sign in first.")
     u = db.one(db.select(db.users).where(db.users.c.username == payload["sub"]))

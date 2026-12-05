@@ -1,4 +1,8 @@
-"""Configuration for TRIVORA — Incubation Hub Knowledge & Institutional Memory."""
+"""Configuration for Echo — the incubation hub's organisational memory.
+
+Every value comes from the environment (or a local ``.env`` that is never committed).
+Nothing here holds a secret by default.
+"""
 
 from __future__ import annotations
 
@@ -10,65 +14,71 @@ from typing import List
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 
 
 def _default_database_url() -> str:
-    # Vercel's filesystem is read-only except /tmp; locally keep the file next to the backend.
-    if os.environ.get("VERCEL"):
-        return "sqlite:////tmp/trivora.db"
+    # Serverless hosts (Vercel, Databricks Apps) only allow writes under /tmp, and wipe it on restart.
+    if os.environ.get("VERCEL") or os.environ.get("DATABRICKS_APP_NAME"):
+        return "sqlite:////tmp/echo.db"
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return "sqlite:///" + os.path.join(here, "trivora.db")
+    return "sqlite:///" + os.path.join(here, "echo.db")
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
+    model_config = SettingsConfigDict(env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore")
 
-    APP_NAME: str = "TRIVORA"
+    APP_NAME: str = "Echo"
     ORG_NAME: str = "Incubation Hub"
-    ORG_UNIT: str = "Cohort Knowledge & Institutional Memory"
+    ORG_UNIT: str = "College Incubation Centre · Organisational Memory"
     APP_ENV: str = "development"
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
     AUTO_SEED_DEMO: bool = True
+    SHOW_DEMO_LOGINS: bool = True
+    DEMO_PASSWORD: str = "echo2026"
 
-    # Persistence: any SQLAlchemy URL. Postgres (Supabase / Neon / Vercel Postgres) for a
-    # shared deployment, SQLite otherwise.
+    # Persistence: any SQLAlchemy URL. Postgres (Supabase, Neon, Databricks Lakebase) for a shared
+    # deployment; SQLite otherwise.
     DATABASE_URL: str = ""
 
-    # Sign-in tokens. Set JWT_SECRET in production so every serverless instance agrees.
+    # Sessions. SESSION_SECRET (or the older JWT_SECRET) must be set in production.
+    SESSION_SECRET: str = ""
     JWT_SECRET: str = ""
     TOKEN_HOURS: int = 12
+    COOKIE_SECURE: bool = False
 
-    # Indian-language translator (sarvam | bhashini | google | custom)
-    TRANSLATOR_PROVIDER: str = "sarvam"
-    TRANSLATOR_API_URL: str = ""
-    TRANSLATOR_API_KEY: str = ""
-    TRANSLATOR_USER_ID: str = ""
+    # Upload limits
+    MAX_UPLOAD_MB: int = 4
 
-    # Gemma LLM (google_ai_studio | openai_compatible)
+    # LLM — any OpenAI-compatible chat endpoint (Gemma through Google AI Studio by default)
     GEMMA_PROVIDER: str = "openai_compatible"
     GEMMA_API_URL: str = ""
     GEMMA_API_KEY: str = ""
-    GEMMA_MODEL_NAME: str = "gemma-4-27b-it"
+    GEMMA_MODEL_NAME: str = "gemma-4-31b-it"
+    LLM_INPUT_COST_PER_MTOK: float = 0.0
+    LLM_OUTPUT_COST_PER_MTOK: float = 0.0
+    ECHO_SPEND_CAP_USD: float = 5.0
 
-    # Embeddings (google_ai_studio | openai_compatible | huggingface)
-    EMBEDDING_PROVIDER: str = "openai_compatible"
+    # Embeddings: google_ai_studio (native Gemini batchEmbedContents) | openai_compatible | hashing
+    EMBEDDING_PROVIDER: str = "google_ai_studio"
     EMBEDDING_API_URL: str = ""
     EMBEDDING_API_KEY: str = ""
     EMBEDDING_MODEL_NAME: str = "gemini-embedding-001"
     EMBEDDING_DIM: int = 768
 
-    # Experiment tracking: runs are always recorded in TRIVORA's own database; when an
-    # MLflow tracking server is given they are mirrored there through its REST API.
+    # Indian-language translator (sarvam | bhashini | google)
+    TRANSLATOR_PROVIDER: str = "sarvam"
+    TRANSLATOR_API_URL: str = ""
+    TRANSLATOR_API_KEY: str = ""
+    TRANSLATOR_USER_ID: str = ""
+
+    # Run tracking: always recorded in Echo's own database. Mirrored to MLflow when set; the value
+    # "databricks" uses the workspace's managed MLflow with the app's own service principal.
     MLFLOW_TRACKING_URI: str = ""
     MLFLOW_TRACKING_TOKEN: str = ""
     MLFLOW_TRACKING_USERNAME: str = ""
     MLFLOW_TRACKING_PASSWORD: str = ""
-    MLFLOW_EXPERIMENT_PREFIX: str = "trivora"
+    MLFLOW_EXPERIMENT_PREFIX: str = "echo"
 
     @field_validator("MLFLOW_TRACKING_URI", "GEMMA_API_URL", "EMBEDDING_API_URL", "TRANSLATOR_API_URL", mode="before")
     @classmethod
@@ -80,17 +90,15 @@ class Settings(BaseSettings):
         url = (self.DATABASE_URL or "").strip()
         if not url:
             return _default_database_url()
-        # SQLAlchemy needs an explicit driver for psycopg 3.
-        url = re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
-        return url
+        return re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
 
     @property
     def is_ephemeral_store(self) -> bool:
         return self.database_url.startswith("sqlite:////tmp")
 
     @property
-    def jwt_secret(self) -> str:
-        return self.JWT_SECRET or "trivora-development-secret-change-me"
+    def session_secret(self) -> str:
+        return self.SESSION_SECRET or self.JWT_SECRET or "echo-development-secret-change-me"
 
     @property
     def cors_origins_list(self) -> List[str]:
@@ -102,11 +110,15 @@ class Settings(BaseSettings):
 
     @property
     def embeddings_configured(self) -> bool:
-        return bool(self.EMBEDDING_API_URL and self.EMBEDDING_API_KEY)
+        return bool(self.EMBEDDING_API_KEY) and self.EMBEDDING_PROVIDER != "hashing"
 
     @property
     def translator_configured(self) -> bool:
         return bool(self.TRANSLATOR_API_URL and self.TRANSLATOR_API_KEY)
+
+    @property
+    def on_databricks(self) -> bool:
+        return bool(os.environ.get("DATABRICKS_APP_NAME"))
 
 
 @lru_cache()

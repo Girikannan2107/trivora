@@ -12,23 +12,18 @@ GENESIS = "0" * 64
 
 # Every threshold the engines use, editable by an administrator in Settings.
 DEFAULT_SETTINGS: Dict[str, Any] = {
-    # Ruleset (R1–R4)
-    "min_confidence": 0.70,
-    "min_summary_chars": 12,
-    "min_rationale_chars": 20,
-    "duplicate_jaccard": 0.88,
-    # Thin evidence: accepted memories below this confidence go to review for verification
-    "verify_below_confidence": 0.85,
-    # Mental model: candidate pairs for evolution proposals
-    "evolution_similarity": 0.55,
-    "evolution_keyword_overlap": 0.40,
-    # HippoRAG retrieval
+    # Retrieval (hybrid: BM25 + vector + HippoRAG-style graph, fused with RRF)
+    "top_k": 6,
     "ppr_damping": 0.5,
     "passage_node_weight": 0.05,
     "linking_top_k": 5,
-    "synonym_threshold": 0.80,
-    # Déjà vu
-    "deja_vu_threshold": 0.30,
+    "evidence_min_coverage": 0.34,
+    # Organisational memory
+    "supersede_similarity": 0.30,
+    "verify_below_confidence": 0.75,
+    # Forgotten Knowledge Discovery
+    "discovery_min_score": 0.25,
+    "discovery_candidates": 8,
     # Engines
     "llm_enabled": True,
     "translator_enabled": True,
@@ -36,21 +31,18 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
 }
 
 SETTING_HELP: Dict[str, str] = {
-    "min_confidence": "R1 · units below this extraction confidence are rejected",
-    "min_summary_chars": "R3 · minimum summary length",
-    "min_rationale_chars": "R3 · minimum rationale / constraint length",
-    "duplicate_jaccard": "R4 · token Jaccard at which a unit is a duplicate",
-    "verify_below_confidence": "Accepted memories below this confidence wait for a person to verify",
-    "evolution_similarity": "Mental model · vector similarity for an evolution candidate",
-    "evolution_keyword_overlap": "Mental model · keyword overlap for an evolution candidate",
-    "ppr_damping": "HippoRAG · Personalized PageRank damping",
-    "passage_node_weight": "HippoRAG · weight of dense passage scores in the PPR reset vector",
-    "linking_top_k": "HippoRAG · phrase nodes linked from a query",
-    "synonym_threshold": "HippoRAG · similarity for a synonym edge between phrases",
-    "deja_vu_threshold": "Déjà vu · minimum score for an alert",
-    "llm_enabled": "Use Gemma for extraction, evolution and answers when configured",
+    "top_k": "Ask Echo · passages given to the answer",
+    "ppr_damping": "Graph · Personalized PageRank damping",
+    "passage_node_weight": "Graph · weight of vector scores in the PPR reset vector",
+    "linking_top_k": "Graph · phrase nodes linked from a question",
+    "evidence_min_coverage": "Ask Echo · share of question terms the best passage must contain, else 'not enough evidence'",
+    "supersede_similarity": "Memory · similarity for proposing that a newer decision replaces an older one",
+    "verify_below_confidence": "Memory · extracted units below this confidence wait for a person to verify",
+    "discovery_min_score": "Discovery · minimum retrieval score for a candidate to be judged",
+    "discovery_candidates": "Discovery · candidates judged per new item",
+    "llm_enabled": "Use Gemma for extraction, judging and answers when configured",
     "translator_enabled": "Use the live Indic translator when configured",
-    "mlflow_mirror_enabled": "Mirror runs to the MLflow tracking server when configured",
+    "mlflow_mirror_enabled": "Mirror runs to MLflow (Databricks managed MLflow or a tracking server) when configured",
 }
 
 

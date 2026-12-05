@@ -1,80 +1,162 @@
-# TRIVORA — Incubation Hub knowledge & institutional memory
+<p align="center">
+  <img src="frontend/public/echo-logo.svg" width="84" alt="Echo logo: an egg with a sprout and echo arcs" />
+</p>
 
-TRIVORA turns what an incubator's cohorts write down (mentor reviews, board notes, field notes,
-policy updates, in English or Indian languages) into a governed knowledge base that founders can
-learn from. It catches a rejected idea before it is tried again, and flags when the blocker that
-killed an idea has been lifted.
+<h1 align="center">Echo</h1>
+<p align="center"><b>The organisational memory of a college incubation hub.</b><br/>
+Every decision and why it was made · forgotten solutions from other startups · a cemetery of stopped ideas with their lessons · cited answers that show each person only what their role may read.</p>
 
-It works like a Zoho Learn-style knowledge base (Spaces → Articles → Courses with knowledge
-checks), runs inside a sentra-style operations console, retrieves with HippoRAG, and tracks every
-pipeline and retrieval run like MLflow.
+<p align="center">
+  <img src="docs/images/dashboard.png" width="900" alt="Echo dashboard for the programme manager" />
+</p>
 
-## Workspaces
+> All documents, startups and people in this repository are **SAMPLE DATA** invented for the demo.
 
-One sign-in. The account's role decides the workspace.
+---
 
-| Role | Workspace | Tabs |
+## Why Echo
+
+A college incubation centre runs a new cohort every year. Founders graduate, mentors rotate, and what the hub learned leaves with them. Next year a team hits the same sensor dropout, applies for the same grant that was cut, or rebuilds the feature the last cohort abandoned. The knowledge was written down somewhere, in a mentor transcript, a board note or a retrospective, but nobody can find it or knows that it exists.
+
+Echo reads those documents and keeps:
+
+| | What Echo does | Where |
 |---|---|---|
-| Program Analyst | Knowledge workspace | Home · Ingest · Dashboard · Review · Learn · Déjà Vu Radar · Ask · Memory Graph · Profile |
-| Founder / Learner | Knowledge workspace | Home · Learn · Déjà Vu Radar · Ask · Memory Graph · Profile |
-| Administrator | Administration (orange bar) | Engines · Flow Track · Settings · SysLog · Audit Log · Users · Data · Profile |
+| 🗣️ | **Ask Echo**: answers with numbered citations, follow-up questions, "what did we believe on date X", and an honest *"not enough evidence"* | Ask Echo |
+| 🧠 | **Organisational memory**: decisions, problems, fixes, changes and lessons with *why* and *who*. Proposes when a decision **supersedes** an older one and when two facts **contradict** | Decision Timeline, Review Inbox |
+| 📡 | **Forgotten Knowledge Discovery**: when a new problem or idea arrives, Echo searches every startup's history for the same *mechanism*, not just the same words. Look-alikes are rejected with a reason | Forgotten Knowledge |
+| 🪦 | **Knowledge Cemetery**: stopped ideas, features and pilots: what was tried, why it stopped, what worked, reusable assets, *what changed since*, and whether it is viable now | Knowledge Cemetery |
+| 🔒 | **Leak-safe by design**: private / shared / programme visibility, filtered in the SQL query *before* retrieval, discovery, graph expansion or any model call | everywhere |
+| 🛠️ | **Knowledge-base operations**: hybrid search, chunk viewing and editing with revisions, reprocessing, re-embedding, role-based access, a hash-chained audit log, run tracking and evaluation | Library, Admin |
 
-Demo logins (password `trivora2026`): `mentor` (analyst), `founder` (learner), `admin` (administrator).
-Administrators record no review decisions, and the admin and workspace sign-in tabs are separate.
+## Screens
 
-## How it works
+| Sign in | Ask Echo with sources |
+|---|---|
+| <img src="docs/images/signin.png" alt="Sign-in page" /> | <img src="docs/images/ask.png" alt="Ask Echo with cited sources" /> |
+| **Forgotten Knowledge** | **Knowledge Cemetery** |
+| <img src="docs/images/discover.png" alt="Forgotten knowledge discovery" /> | <img src="docs/images/cemetery.png" alt="Knowledge cemetery" /> |
+| **Decision Timeline** | **Review Inbox** |
+| <img src="docs/images/timeline.png" alt="Decision timeline" /> | <img src="docs/images/review.png" alt="Review inbox" /> |
+| **Knowledge Library** | **Admin · Evaluation** |
+| <img src="docs/images/library.png" alt="Knowledge library" /> | <img src="docs/images/admin-evaluation.png" alt="Evaluation page" /> |
+| **Admin · Engines** | **Admin · Flow Track (runs)** |
+| <img src="docs/images/admin-engines.png" alt="Engines page" /> | <img src="docs/images/admin-flowtrack.png" alt="Flow track page" /> |
+| **Admin · Users & Access** | **Admin · Audit Log** |
+| <img src="docs/images/admin-users.png" alt="Users page" /> | <img src="docs/images/admin-audit.png" alt="Audit log page" /> |
+
+## Architecture
+
+<p align="center"><img src="docs/images/architecture.svg" width="960" alt="Echo architecture: browser to Vercel web app and proxy, to the Databricks App API, to Postgres and optional model APIs" /></p>
+
+* **Front end on Vercel**: React + Vite + Tailwind. Its `/api/*` function (`api/index.py`) is a thin proxy. It signs in to Databricks as a service principal (OAuth M2M) and forwards the user's Echo session from an HttpOnly cookie as `X-Echo-Session`. The browser never holds a Databricks credential.
+* **Back end as a Databricks App**: FastAPI (`backend/app`). Runs are mirrored to the workspace's managed MLflow.
+* **Data in Postgres**: Supabase or Databricks Lakebase. SQLite is used for local runs and quick demos.
+* **Models are optional**: Gemma for extraction, judging and answers, Gemini embeddings, Sarvam translation for Indian languages. Each model reply is validated, and each feature has a heuristic fallback, so the whole product runs, and is evaluated, with no keys at all.
+
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### How a document becomes memory
 
 ```
-Upload → Parse/OCR → Translate → Extract → Ruleset R1–R6 → Embed → Index (HippoRAG) → Evolve → Review
+upload ─► parse ─► translate ─► chunk ─► embed ─► extract units ─► verify ─► link ─► cemetery ─► discover
+          pdf docx    Tamil/Hindi   by section  Gemini or   decision, problem,   low-confidence  supersedes /    stopped ideas   same mechanism in
+          pptx eml    → English     with page   local hash  fix, change, stop,   units go to     contradicts     merged across   another startup's
+          csv txt md  (original     numbers                 lesson, fact, idea   the Review      older memory    documents       history → notify
+                      kept)                                 with why / who       Inbox                                           owner + mentors
 ```
 
-* **Each document is one tracked run** (experiment `ingestion`), with params, metrics and step timings.
-  Déjà vu checks and answers are `retrieval` runs; evaluations and re-indexing are `evaluation` and `maintenance` runs.
-  Admin → Flow Track shows them. Set `MLFLOW_TRACKING_URI` to mirror every run to an MLflow server too.
-* **HippoRAG retrieval**: phrase nodes plus passage nodes, with mention, co-mention, synonym and
-  confirmed evolution edges. Personalized PageRank is seeded from the phrases the query links to.
-  With no phrase linked, it falls back to dense retrieval.
-* **Mental model**: the engine proposes `SUPERSEDES`, `INVALIDATES_CONSTRAINT` and `SOLVES` edges between memories.
-  Nothing changes until a program analyst confirms the proposal in Review. Every decision can be undone and stays on the trail.
-* **Governance**: a hash-chained, append-only audit log (verify it from Admin → Audit Log), tunable thresholds
-  (Admin → Settings), account lockout after 5 failed sign-ins, and PBKDF2 password hashes.
+Every step is recorded as a run with timings and counts (Admin → Flow Track), and mirrored to MLflow when configured.
 
-## Run locally
+### How a question is answered
+
+1. **Scope.** The caller's role and startups become a SQL `WHERE` clause. Nothing outside it is loaded.
+2. **Hybrid retrieval.** Three rankers are fused with reciprocal rank fusion and then reranked by query coverage:
+   * BM25 keyword search with concept expansion ("dropouts" → connectivity, "pilot" → trial)
+   * dense vectors
+   * a phrase graph walked with Personalized PageRank, following HippoRAG's idea
+3. **Evidence check.** If the best passage does not cover enough of the question, Echo says it does not have enough evidence instead of guessing.
+4. **Answer.** With an LLM, Echo answers from numbered passages, and citations that point outside them are dropped. Without one, it builds a memory-first extractive answer. Either way, a cited decision that was later superseded is flagged.
+
+## Quick start (local)
 
 ```bash
-cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+make install
 ```
 
 ```bash
-cd frontend && npm install && npm run dev   # http://localhost:5173, proxies /api to :8000
+make dev-api
 ```
 
-Tests: `cd backend && pytest -q`. For OCR of scanned PDFs and images, install
-`requirements-ocr.txt` (Python ≤ 3.12) or use the Dockerfile.
+```bash
+make dev-web
+```
 
-## Deploy on Vercel (frontend + API in one project)
+Open http://localhost:5173 and sign in with a demo account (password `echo2026`):
 
-1. In Vercel, choose **Add New → Project**, import this GitHub repository, and keep the **root directory** at the repo root.
-   `vercel.json` builds `frontend/` into static files and serves `backend/` as a Python function at `/api/*`.
-2. Set the environment variables in the project settings (see `.env.example`):
-   * `JWT_SECRET`: required, 32+ random characters.
-   * `DATABASE_URL`: a Postgres URL (Neon, Supabase or Vercel Postgres) so data survives restarts.
-     Without it the deployment runs on a temporary SQLite file that is re-seeded with the demo data on every cold start.
-   * Optional: `GEMMA_*` (LLM extraction and answers), `EMBEDDING_*` (semantic vectors), `TRANSLATOR_*`, `MLFLOW_*`.
-3. Deploy. Open the URL and sign in with a demo login, then check Admin → Engines.
+| Username | Role | Sees |
+|---|---|---|
+| `manager` | Programme Manager | everything; reviews proposals |
+| `admin` | Platform Administrator | everything + engines, runs, evaluation, users, settings, audit |
+| `mentor` | Mentor (IoT & hardware) | assigned startups + programme documents |
+| `founder` | Founder · AgroSense | own startup + programme documents |
+| `paykirana` | Founder · PayKirana | own startup + programme documents |
 
-OCR is not available on Vercel (the ONNX runtime is too large for a function). Text PDFs, PPTX
-and pasted text all work. Scanned files return a clear "needs OCR" error.
+Other ways to run Echo:
+* Everything in one container with Postgres: `make docker` (http://localhost:8000).
+* Tests: `make test`.
+* Full evaluation: `make eval`.
 
-The CLI works too: `npm i -g vercel && vercel --prod` from the repo root.
+## Deploy: back end on Databricks, front end on Vercel
 
-## Layout
+The short version is below. The full steps, with every setting, are in [DEPLOYMENT.md](DEPLOYMENT.md).
+
+1. **Database.** Create a Supabase project, or a Lakebase instance, and copy its Postgres connection string.
+2. **Databricks App.**
+   * Put the secrets in a secret scope.
+   * Run `make databricks-deploy` (Databricks CLI signed in). This uploads `build/echo-databricks` with `deploy/databricks/app.yaml`.
+   * Add the secrets as app resources.
+3. **Service principal.** Create one with an OAuth secret, and give it **CAN USE** on the app.
+4. **Vercel.**
+   * Import the repository.
+   * Set `ECHO_BACKEND_URL` (the app URL), `DATABRICKS_HOST`, `DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET`.
+   * Deploy. `vercel.json` already builds the front end and routes `/api/*` to the proxy.
+
+## Evaluation (SAMPLE data, no model keys)
+
+Run with `make eval`. The full report is in [docs/EVALUATION_REPORT.md](docs/EVALUATION_REPORT.md), and the method and caveats are in [AI_EVALUATION.md](AI_EVALUATION.md).
+
+| Measure | Echo (hybrid) | Vector-only baseline |
+|---|---|---|
+| Evidence decision (answer vs. "not enough evidence"), 24 questions | 96% | 100% |
+| Expected source retrieved | 100% | 95% |
+| Key fact present in the answer | 100% | 95% |
+| Recall@5, 20 answerable questions | **100%** | 95% |
+| Citation precision | 69% | n/a |
+| Forgotten-knowledge cases fully right (incl. look-alikes to reject) | 10 / 10 | n/a |
+| Supersede · contradiction · cemetery reason | 1/1 · 1/1 · 3/3 | n/a |
+| **Leak test**: every user × every document × every feature | **0 leaks in 774 checks** | n/a |
+
+These are honest numbers on a small, hand-built set. Some generic fixes were made after the held-out results were seen, so treat the held-out split as optimistic. The one miss (`h05`) is a founder asking about mentor-council notes they may not read: Echo answers from the programme handbook instead of saying it lacks evidence. The data stayed hidden, but the answer is still wrong.
+
+## Repository map
 
 ```
-api/index.py          Vercel entry → backend/app/main.py
-backend/app/          FastAPI: auth, pipeline, hipporag, tracking, review, learn, governance
-backend/tests/        API tests
-frontend/src/         React + Vite + Tailwind console (pages/, pages/admin/)
-vercel.json           build + routing for Vercel
+backend/app/        FastAPI app: access (visibility), pipeline, retrieval, ask, memory,
+                    discovery, cemetery, review, governance, tracking, evaluate, seed
+backend/tests/      API, permission and LLM-path tests (pytest)
+frontend/           React web app (Vite, Tailwind, lucide icons)
+api/index.py        Vercel function: Databricks proxy, or the whole API (all-in-one mode)
+deploy/databricks/  app.yaml for the Databricks App
+scripts/            build_databricks_app.sh
+data/sample/        SAMPLE dataset: 27 documents, 5 startups, users, expected results
+eval/               evaluation questions and discovery cases
+docs/               architecture, decisions, progress, evaluation report, images
 ```
+
+## Credits and disclosures
+
+* The retrieval graph follows the idea of **HippoRAG** (phrase graph + Personalized PageRank).
+* The knowledge-base operations follow the feature set of **WeKnora**: hybrid search, chunk editing, pipeline stages and RBAC.
+
+Both are re-implemented here: no code was copied. See [DISCLOSURES.md](DISCLOSURES.md) for this and for AI assistance.

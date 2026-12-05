@@ -1,300 +1,273 @@
-"""Ingestion pipeline: every document is one tracked run with nine steps.
+"""Ingestion: one uploaded document → chunks, knowledge units, links, cemetery proposal, discovery.
 
-Upload → Parse/OCR → Translate → Extract → Ruleset → Embed → Index (HippoRAG) →
-Evolve (proposals) → Review. The engine never edits the memory graph on its own:
-evolution links and thin-evidence memories go to the Review queue for a person.
+Stages (each a step of one tracked ``ingestion`` run; the document's ``stage`` column shows
+Queued → Processing → Ready, or Failed with the error, and a failed document can be reprocessed):
+
+1. validate   — file type, size, duplicate (same bytes already uploaded and visible to the uploader)
+2. parse      — PDF / DOCX / PPTX / MD / TXT / EML / CSV / VTT
+3. translate  — Indic languages to English (original kept)
+4. chunk      — by template (meeting, email, report, table, presentation, general)
+5. extract    — decisions, issues, solutions, lessons, stops, changes, facts, ideas (LLM or heuristic)
+6. embed      — chunk vectors (Gemini embeddings, or the local hashing encoder)
+7. link       — supersede / contradiction proposals against older units of the same startup
+8. cemetery   — a stopped project becomes a proposed cemetery record
+9. discover   — Forgotten Knowledge Discovery for issues and ideas
 """
 
 from __future__ import annotations
 
-import re
-from datetime import datetime
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Optional
 
-from . import db
-from .analyzer import GemmaClient, analyze_document_dual_level
-from .embeddings import EmbeddingAdapter, EmbeddingUnavailable, cosine_similarity
-from .governance import audit_event, get_settings_values, log
-from .hipporag import STOP, build_graph, extract_phrases
-from .ingest import extract_document_content
-from .models import PipelineStepStatus
-from .ruleset import check_edge, validate_units
+from fastapi import HTTPException
+
+from . import access, cemetery, db, discovery, memory, retrieval, review
+from .concepts import concept_tokens
+from .config import get_settings
+from .embeddings import Embedder, EmbeddingUnavailable, hashing_embedding
+from .extract import extract, technologies
+from .governance import audit_event, log, setting
+from .parsing import ParseError, chunk_document, classify_template, parse_file, safe_filename, sha256
 from .tracking import tracked
-from .translator import LANGUAGE_LABELS, TranslatorAdapter
-
-EVOLUTION_SYSTEM_PROMPT = """You maintain an incubation hub's institutional memory.
-Compare a NEW memory with an EXISTING older one and decide whether the new one:
-- "SUPERSEDES": replaces or updates the existing active DECISION;
-- "INVALIDATES_CONSTRAINT": removes the blocker behind the existing REJECTED_DECISION, so it is worth revisiting;
-- "SOLVES": solves the problem the existing memory describes;
-- "NONE": no causal link.
-Return strict JSON: {"relation": "SUPERSEDES|INVALIDATES_CONSTRAINT|SOLVES|NONE", "reasoning": "1-2 sentences naming the concrete change", "confidence": 0.0-1.0}
-"""
+from .translator import translate_to_english
 
 
-def tokenize(text: str) -> Set[str]:
-    return {t for t in re.findall(r"[a-z0-9\+\-_]{2,}", text.lower()) if t not in STOP}
+def _startup_row(name: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not name:
+        return None
+    s = db.one(db.select(db.startups).where(db.startups.c.name == name))
+    if not s:
+        raise HTTPException(400, f"Unknown startup '{name}'.")
+    return s
 
 
-def keyword_overlap(query: str, text: str) -> float:
-    q = tokenize(query)
-    if not q:
-        return 0.0
-    return min(1.0, len(q & tokenize(text)) / max(min(len(q), 8), 1))
+def check_upload_rights(user: Dict[str, Any], startup: Optional[str], visibility: str) -> None:
+    if visibility not in access.VISIBILITY:
+        raise HTTPException(400, f"visibility must be one of {', '.join(access.VISIBILITY)}")
+    if user["role"] == "founder":
+        if startup not in (user.get("startups") or []):
+            raise HTTPException(403, "Founders upload documents for their own startup only.")
+    elif user["role"] == "mentor":
+        if startup and startup not in (user.get("startups") or []):
+            raise HTTPException(403, "Mentors upload for their assigned startups or for the hub.")
 
 
-def _status_from(step: PipelineStepStatus) -> str:
-    return step.status
+def ingest(user: Dict[str, Any], filename: str, data: bytes, title: str = "", startup: Optional[str] = None,
+           visibility: str = "shared", doc_date: Optional[str] = None, author: str = "",
+           sample: bool = False, run_discovery: bool = True) -> Dict[str, Any]:
+    s = get_settings()
+    filename = safe_filename(filename)
+    startup = startup or None
+    check_upload_rights(user, startup, visibility)
+    srow = _startup_row(startup)
+    if len(data) > s.MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, f"File is larger than {s.MAX_UPLOAD_MB} MB.")
+    if not data.strip():
+        raise HTTPException(400, "The file is empty.")
+    digest = sha256(data)
+    dup = access.documents(access.scope_of(user), where=[db.documents.c.file_hash == digest], limit=1)
+    if dup:
+        raise HTTPException(409, f"This file was already uploaded as “{dup[0]['title']}”.")
+
+    doc_id = db.new_id()
+    doc = {"id": doc_id, "title": (title or filename.rsplit(".", 1)[0]).strip()[:400], "filename": filename,
+           "file_hash": digest, "source_type": "text", "template": "general", "startup": startup,
+           "cohort": srow["cohort"] if srow else "", "author": author or user.get("full_name") or "unknown",
+           "owner": user["username"], "visibility": visibility, "original_language": "en", "raw_text": "",
+           "text": "", "doc_date": doc_date or None, "created_at": db.iso(), "stage": "Queued", "error": "",
+           "run_id": None, "sample": sample}
+    db.insert_row(db.documents, doc)
+    audit_event(user["username"], user["role"], "document.upload", f"{doc['title']} ({visibility})")
+    process(doc_id, data, user["username"], run_discovery=run_discovery)
+    return db.one(db.select(db.documents).where(db.documents.c.id == doc_id))
 
 
-def _next_ref(prefix: str) -> str:
-    n = db.count(db.proposals, db.proposals.c.ref.like(f"{prefix}-%"))
-    return f"{prefix}-{1001 + n}"
+def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discovery: bool = True) -> None:
+    doc = db.one(db.select(db.documents).where(db.documents.c.id == doc_id))
+    use_llm = bool(setting("llm_enabled"))
+    db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(stage="Processing", error=""))
+    try:
+        with tracked("ingestion", f"Ingest · {doc['title']}", user,
+                     params={"filename": doc["filename"], "visibility": doc["visibility"],
+                             "startup": doc["startup"] or "hub"}) as run:
+            db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(run_id=run.id))
+            with run.step("parse") as st:
+                if data is not None:
+                    parsed = parse_file(doc["filename"], data)
+                    raw = parsed.text
+                else:  # reprocess from the stored text
+                    from .parsing import Parsed
+
+                    raw = doc["raw_text"]
+                    parsed = Parsed(raw, doc["source_type"])
+                if len(raw.strip()) < 20:
+                    raise ParseError("No readable text found in this file.")
+                st["detail"] = f"{parsed.source_type}, {len(raw):,} characters"
+            with run.step("translate") as st:
+                tr = translate_to_english(raw, enabled=bool(setting("translator_enabled")))
+                parsed.text = tr.text
+                st["status"], st["detail"] = ("completed" if tr.status == "translated" else "skipped"), tr.detail
+            with run.step("chunk") as st:
+                template = classify_template(parsed.text, parsed.source_type)
+                chunks = chunk_document(parsed, template, doc["title"])
+                if not chunks:
+                    raise ParseError("The document produced no chunks.")
+                st["detail"] = f"template {template}"
+                st["counts"] = {"chunks": len(chunks)}
+            # replace previous chunks / units of this document (reprocess)
+            _clear_derived(doc_id)
+            rows = [{"id": db.new_id(), "document_id": doc_id, "ord": c.ord, "section": c.section, "page": c.page,
+                     "text": c.text, "embedding": None, "embed_signature": "",
+                     "phrases": retrieval.phrases_of(f"{c.section}\n{c.text}"), "edited": False} for c in chunks]
+            with run.step("embed") as st:
+                emb = Embedder()
+                texts = [f"{doc['title']} · {r['section']}\n{r['text']}" for r in rows]
+                try:
+                    vecs, sig = emb.embed(texts), emb.signature
+                except EmbeddingUnavailable as exc:
+                    vecs, sig = [hashing_embedding(t) for t in texts], f"hashing-lexical:{len(hashing_embedding('x'))}"
+                    st["status"], st["detail"] = "fallback", f"Embedding API failed ({exc}); local encoder used."
+                    log("WARN", "embed", f"{doc['title']}: {exc}")
+                for r, v in zip(rows, vecs):
+                    r["embedding"], r["embed_signature"] = v, sig
+                st["detail"] = st["detail"] or sig
+            db.insert_many(db.chunks, rows)
+            with run.step("extract") as st:
+                units, engine = extract(rows, doc["title"], use_llm)
+                verify_below = float(setting("verify_below_confidence"))
+                mem_rows = []
+                for ci, u in units:
+                    c = rows[ci]
+                    mem_rows.append({
+                        "id": db.new_id(), "document_id": doc_id, "chunk_id": c["id"], "kind": u.kind,
+                        "statement": u.statement, "why": u.why, "who": u.who or "unknown",
+                        "alternatives": u.alternatives, "status": "active", "startup": doc["startup"],
+                        "valid_from": u.date if u.date and (not doc["doc_date"] or u.date <= doc["doc_date"]) else doc["doc_date"], "invalid_at": None, "recorded_at": db.iso(),
+                        "confidence": u.confidence, "concepts": sorted(concept_tokens(f"{u.statement} {u.why}")),
+                        "technologies": technologies(f"{u.statement} {u.why}"), "verified": False})
+                db.insert_many(db.memories, mem_rows)
+                for m in mem_rows:
+                    if m["confidence"] < verify_below:
+                        review.create("verify", m["id"], None, f"Extracted with confidence {m['confidence']:.2f}; "
+                                      "a person should check it against the source.", m["confidence"],
+                                      engine=engine, run_id=run.id)
+                st["detail"] = f"engine {engine}"
+                st["counts"] = {k: sum(1 for m in mem_rows if m["kind"] == k)
+                                for k in sorted({m["kind"] for m in mem_rows})}
+            db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(
+                raw_text=raw, text=parsed.text, source_type=parsed.source_type, template=template,
+                original_language=tr.original_language,
+                stage="Ready"))
+            retrieval.invalidate()
+            with run.step("link") as st:
+                st["counts"] = memory.link_document(doc_id, run.id)
+            with run.step("cemetery") as st:
+                rec = cemetery.propose_from_document(doc_id, run.id)
+                st["detail"] = f"proposed {rec['ref']}: {rec['idea']}" if rec else "no stop recorded"
+                if not rec:
+                    st["status"] = "skipped"
+            with run.step("discover") as st:
+                if run_discovery:
+                    st["counts"] = discovery.run_for_document(doc_id, user)
+                else:
+                    st["status"] = "skipped"
+            run.log_metrics({"chunks": len(rows), "units": len(mem_rows)})
+    except Exception as exc:
+        msg = str(exc.detail) if isinstance(exc, HTTPException) else f"{exc}"
+        db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(stage="Failed",
+                                                                                     error=msg[:1000]))
+        log("ERROR", "ingest", f"{doc['title']}: {msg}"[:500])
+        if isinstance(exc, ParseError):
+            raise HTTPException(422, msg) from exc
+        raise
 
 
-def heuristic_evolution(new: Dict[str, Any], old: Dict[str, Any]) -> Optional[Tuple[str, str, float]]:
-    new_text = f"{new['summary']} {new['rationale_or_constraint']}".lower()
-    shared = tokenize(new_text) & tokenize(f"{old['summary']} {old['rationale_or_constraint']}")
-    shared_ph = {p.lower() for p in new.get("phrases") or []} & {p.lower() for p in old.get("phrases") or []}
-    strength = len(shared) + 2 * len(shared_ph)
-    if old["memory_type"] == "REJECTED_DECISION" and new["memory_type"] in {"CONSTRAINT_CHANGE", "DECISION"}:
-        cues = ["now ", "went live", "launched", "approved", "allowed", "lifted", "waived", "removed", "no longer",
-                "eliminat", "resolv", "available", "sandbox", "unlocked", "reduced", "cut ", "instant", "automated"]
-        if len(shared_ph) >= 1 and strength >= 3 and any(c in new_text for c in cues):
-            return ("INVALIDATES_CONSTRAINT",
-                    f"'{new['summary']}' removes the blocker behind the earlier rejection '{old['summary']}'.",
-                    min(0.95, 0.55 + 0.05 * strength))
-    if old["memory_type"] == "DECISION" and new["memory_type"] in {"DECISION", "CONSTRAINT_CHANGE"}:
-        cues = ["migrated", "replaced", "switched", "supersede", "moving to", "moved to", "adopted", "instead of",
-                "pivot", "now ", "went live", "eliminat", "automated", "dropped"]
-        same_space = new["project_name"].lower() == old["project_name"].lower()
-        if (same_space and strength >= 3) or (len(shared_ph) >= 2 and any(c in new_text for c in cues)):
-            return ("SUPERSEDES", f"The newer {new['memory_type'].lower().replace('_', ' ')} '{new['summary']}' "
-                                  f"updates the earlier decision '{old['summary']}'.", min(0.9, 0.5 + 0.05 * strength))
-    if new["memory_type"] == "PROBLEM_SOLUTION" and old["memory_type"] in {"PROBLEM_SOLUTION", "REJECTED_DECISION"}:
-        if strength >= 4 and any(c in new_text for c in ["fixed", "solved", "resolved", "mitigated"]):
-            return ("SOLVES", f"'{new['summary']}' addresses the problem in '{old['summary']}'.",
-                    min(0.85, 0.45 + 0.05 * strength))
-    return None
+def _clear_derived(doc_id: str) -> None:
+    mem_ids = [m["id"] for m in db.rows(db.select(db.memories.c.id).where(db.memories.c.document_id == doc_id))]
+    if mem_ids:
+        db.execute(db.delete(db.edges).where(db.or_(db.edges.c.source_id.in_(mem_ids),
+                                                    db.edges.c.target_id.in_(mem_ids))))
+        db.execute(db.delete(db.proposals).where(db.and_(db.proposals.c.state.in_(["open", "need_info"]),
+                                                         db.or_(db.proposals.c.source_id.in_(mem_ids),
+                                                                db.proposals.c.target_id.in_(mem_ids)))))
+        db.execute(db.delete(db.discoveries).where(db.discoveries.c.item_id.in_(mem_ids)))
+    db.execute(db.delete(db.memories).where(db.memories.c.document_id == doc_id))
+    chunk_ids = [c["id"] for c in db.rows(db.select(db.chunks.c.id).where(db.chunks.c.document_id == doc_id))]
+    if chunk_ids:
+        db.execute(db.delete(db.revisions).where(db.revisions.c.chunk_id.in_(chunk_ids)))
+    db.execute(db.delete(db.chunks).where(db.chunks.c.document_id == doc_id))
 
 
-def propose_evolution(new_memories: List[Dict[str, Any]], run_id: Optional[str]) -> List[Dict[str, Any]]:
-    """Compare each new memory with older active memories; write review proposals, never edges."""
-    s = get_settings_values()
-    gemma = GemmaClient()
-    use_llm = gemma.is_configured and s["llm_enabled"]
-    actives = db.rows(db.select(db.memories).where(db.memories.c.status == "ACTIVE"))
-    new_ids = {m["id"] for m in new_memories}
-    open_pairs = {(p["source_memory_id"], p["target_memory_id"]) for p in db.rows(
-        db.select(db.proposals.c.source_memory_id, db.proposals.c.target_memory_id)
-        .where(db.proposals.c.kind == "evolution"))}
-    created: List[Dict[str, Any]] = []
-    for new in new_memories:
-        for old in actives:
-            if old["id"] in new_ids or old["memory_date"] > new["memory_date"]:
-                continue
-            if (new["id"], old["id"]) in open_pairs:
-                continue
-            sim = 0.0
-            if new.get("embedding") and old.get("embedding") and new.get("embed_signature") == old.get("embed_signature"):
-                sim = cosine_similarity(new["embedding"], old["embedding"])
-            kw = keyword_overlap(f"{new['summary']} {new['rationale_or_constraint']}",
-                                 f"{old['summary']} {old['rationale_or_constraint']}")
-            shared_ph = {p.lower() for p in new.get("phrases") or []} & {p.lower() for p in old.get("phrases") or []}
-            if sim < s["evolution_similarity"] and kw < s["evolution_keyword_overlap"] and len(shared_ph) < 2:
-                continue
-            relation, reasoning, conf, engine = None, "", 0.0, "heuristic"
-            if use_llm:
-                res = gemma.generate_json(EVOLUTION_SYSTEM_PROMPT, (
-                    f"NEW ({new['memory_type']}, {new['project_name']}, {new['memory_date'][:10]}): {new['summary']} — "
-                    f"{new['rationale_or_constraint']}\nEXISTING ({old['memory_type']}, {old['project_name']}, "
-                    f"{old['memory_date'][:10]}): {old['summary']} — {old['rationale_or_constraint']}"))
-                if res and res.get("relation") in {"SUPERSEDES", "INVALIDATES_CONSTRAINT", "SOLVES"}:
-                    relation, reasoning = res["relation"], str(res.get("reasoning", "")).strip()
-                    conf, engine = float(res.get("confidence", 0.75) or 0.75), "gemma"
-            if relation is None:
-                h = heuristic_evolution(new, old)
-                if h:
-                    relation, reasoning, conf = h
-            if not relation:
-                continue
-            try:
-                new_status = check_edge(relation, new, old)
-            except ValueError:
-                continue
-            trigger = {"SUPERSEDES": "supersede", "INVALIDATES_CONSTRAINT": "invalidate", "SOLVES": "solves"}[relation]
-            prop = {
-                "id": db.new_id(), "ref": _next_ref("EV"), "kind": "evolution", "trigger": trigger,
-                "source_memory_id": new["id"], "target_memory_id": old["id"], "relation_type": relation,
-                "target_new_status": new_status, "reasoning": reasoning or f"{relation} proposed by the engine.",
-                "score": round(max(sim, kw, conf) * 100, 1), "engine": engine, "state": "open",
-                "created_at": db.iso(), "run_id": run_id,
-            }
-            db.insert_row(db.proposals, prop)
-            open_pairs.add((new["id"], old["id"]))
-            created.append(prop)
-    return created
+def reprocess(user: Dict[str, Any], doc_id: str) -> Dict[str, Any]:
+    doc = access.document(access.scope_of(user), doc_id)
+    if not access.can_edit_document(access.scope_of(user), doc):
+        raise HTTPException(403, "Only the owner or the programme manager can reprocess this document.")
+    if not doc["raw_text"]:
+        raise HTTPException(409, "The original text was not stored (the file failed to parse). Upload it again.")
+    audit_event(user["username"], user["role"], "document.reprocess", doc["title"])
+    process(doc_id, None, user["username"])
+    return db.one(db.select(db.documents).where(db.documents.c.id == doc_id))
 
 
-def _embed_memories(accepted: List[Dict[str, Any]], embedder: EmbeddingAdapter) -> Tuple[int, str]:
-    failed, error = 0, ""
-    for m in accepted:
-        try:
-            m["embedding"] = embedder.embed_text(f"{m['summary']}. {m['rationale_or_constraint']}")
-            m["embed_signature"] = embedder.signature
-        except EmbeddingUnavailable as exc:
-            m["embedding"], m["embed_signature"] = None, ""
-            failed, error = failed + 1, str(exc)
-    return failed, error
+def delete_document(user: Dict[str, Any], doc_id: str) -> None:
+    doc = access.document(access.scope_of(user), doc_id)
+    if not access.can_edit_document(access.scope_of(user), doc):
+        raise HTTPException(403, "Only the owner or the programme manager can delete this document.")
+    _clear_derived(doc_id)
+    db.execute(db.delete(db.cemetery).where(db.and_(db.cemetery.c.state != "published", db.cemetery.c.id.in_(
+        db.select(db.proposals.c.target_id).where(db.proposals.c.source_id == doc_id)))))
+    db.execute(db.delete(db.proposals).where(db.proposals.c.source_id == doc_id))
+    db.execute(db.delete(db.documents).where(db.documents.c.id == doc_id))
+    retrieval.invalidate()
+    audit_event(user["username"], user["role"], "document.delete", doc["title"], doc["visibility"], "deleted")
 
 
-def run_ingestion(*, title: str, project_name: str, team_name: str, author: str, doc_date: datetime,
-                  filename: str, user: Dict[str, Any], file_bytes: Optional[bytes] = None,
-                  text: Optional[str] = None, source_type: Optional[str] = None,
-                  forced_units: Optional[list] = None, quiet: bool = False) -> Dict[str, Any]:
-    s = get_settings_values()
-    gemma = GemmaClient()
-    embedder = EmbeddingAdapter()
-    params = {
-        "filename": filename, "space": project_name, "pod": team_name,
-        "llm": gemma.settings.GEMMA_MODEL_NAME if (gemma.is_configured and s["llm_enabled"]) else "heuristic",
-        "embedding": embedder.signature, "min_confidence": s["min_confidence"],
-        "evolution_similarity": s["evolution_similarity"],
-    }
-    result: Dict[str, Any] = {"document": None, "memories": [], "rejections": [], "proposals": [], "entities": []}
-    with tracked("ingestion", title, user["username"], params, {"space": project_name}) as run:
-        result["run_id"] = run.id
-        with run.step("Upload") as st:
-            size = len(file_bytes) if file_bytes is not None else len((text or "").encode())
-            st["detail"] = f"{filename} · {size:,} bytes"
-            st["counts"] = {"bytes": size}
+def change_visibility(user: Dict[str, Any], doc_id: str, visibility: str) -> Dict[str, Any]:
+    scope = access.scope_of(user)
+    doc = access.document(scope, doc_id)
+    if not access.can_edit_document(scope, doc):
+        raise HTTPException(403, "Only the owner or the programme manager can change visibility.")
+    if visibility not in access.VISIBILITY:
+        raise HTTPException(400, "Unknown visibility.")
+    db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(visibility=visibility))
+    retrieval.invalidate()
+    audit_event(user["username"], user["role"], "document.visibility", doc["title"], doc["visibility"], visibility)
+    return db.one(db.select(db.documents).where(db.documents.c.id == doc_id))
 
-        with run.step("Parse / OCR") as st:
-            content = extract_document_content(filename=filename, file_bytes=file_bytes,
-                                               raw_text_override=text, explicit_source_type=source_type)
-            st["status"], st["detail"] = content.ocr_step.status, content.ocr_step.detail
-            st["counts"] = {"chars": len(content.raw_text)}
-            if not content.raw_text.strip():
-                st["status"] = "failed" if content.ocr_step.status != "unavailable" else "unavailable"
-                raise ValueError(content.ocr_step.detail if content.ocr_step.status == "unavailable"
-                                 else "No readable text found in this document.")
 
-        with run.step("Translate") as st:
-            if s["translator_enabled"]:
-                trans = TranslatorAdapter().translate_to_english(content.raw_text)
-            else:
-                from .translator import _stub_translate_code_switched, detect_language
-                lang = detect_language(content.raw_text)
-                from .translator import TranslationResult
-                trans = TranslationResult(lang, content.raw_text if lang == "en" else
-                                          _stub_translate_code_switched(content.raw_text, lang),
-                                          PipelineStepStatus(step="Translate", status="stubbed",
-                                                             detail="Live translator switched off in Settings."))
-            st["status"], st["detail"] = trans.step_status.status, trans.step_status.detail
-            st["counts"] = {"language": trans.original_language}
-            run.log_param("language", trans.original_language)
+def edit_chunk(user: Dict[str, Any], chunk_id: str, text: str, note: str = "") -> Dict[str, Any]:
+    scope = access.scope_of(user)
+    c = access.chunk(scope, chunk_id)
+    doc = access.document(scope, c["document_id"])
+    if not access.can_edit_document(scope, doc):
+        raise HTTPException(403, "Only the owner or the programme manager can edit chunks.")
+    text = text.strip()
+    if len(text) < 10:
+        raise HTTPException(400, "A chunk needs at least 10 characters.")
+    emb = Embedder()
+    try:
+        vec, sig = emb.embed_one(f"{doc['title']} · {c['section']}\n{text}"), emb.signature
+    except EmbeddingUnavailable:
+        vec, sig = hashing_embedding(text), "hashing-lexical:768"
+    db.insert_row(db.revisions, {"id": db.new_id(), "chunk_id": chunk_id, "before": c["text"], "after": text,
+                                 "by": user["username"], "at": db.iso(), "note": note[:500]})
+    db.execute(db.update(db.chunks).where(db.chunks.c.id == chunk_id).values(
+        text=text, edited=True, embedding=vec, embed_signature=sig,
+        phrases=retrieval.phrases_of(f"{c['section']}\n{text}")))
+    retrieval.invalidate()
+    audit_event(user["username"], user["role"], "chunk.edit", f"{doc['title']} #{c['ord']}", c["text"][:200], text[:200])
+    return db.one(db.select(db.chunks).where(db.chunks.c.id == chunk_id))
 
-        doc = {
-            "id": db.new_id(), "title": title.strip(), "source_type": content.source_type, "filename": filename,
-            "project_name": project_name.strip(), "team_name": team_name.strip(), "author": author.strip() or "Program Team",
-            "original_language": trans.original_language, "raw_text": content.raw_text,
-            "translated_text": trans.translated_text, "doc_date": db.iso(doc_date), "created_at": db.iso(),
-            "uploaded_by": user["username"], "run_id": run.id, "stage": "Extracting", "entities": [],
-        }
-        db.insert_row(db.documents, doc)
-        result["document"] = doc
 
-        with run.step("Extract") as st:
-            if forced_units is not None:
-                from .models import DualLevelExtractionResult
-                from .analyzer import _heuristic_extract_entities
-                extraction = DualLevelExtractionResult(entities=_heuristic_extract_entities(doc["translated_text"]),
-                                                       knowledge_units=forced_units, analyzer_mode="curated")
-                st["detail"] = f"{len(forced_units)} curated knowledge unit(s)."
-            elif gemma.is_configured and s["llm_enabled"]:
-                extraction, step = analyze_document_dual_level(doc["translated_text"], doc["title"],
-                                                               doc["project_name"], doc["team_name"])
-                st["status"], st["detail"] = step.status, step.detail
-            else:
-                from .analyzer import _heuristic_extract_entities, _heuristic_extract_units
-                from .models import DualLevelExtractionResult
-                extraction = DualLevelExtractionResult(
-                    entities=_heuristic_extract_entities(doc["translated_text"]),
-                    knowledge_units=_heuristic_extract_units(doc["translated_text"]), analyzer_mode="heuristic")
-                st["status"] = "stubbed"
-                st["detail"] = (f"No LLM in use; cue-based extraction found {len(extraction.knowledge_units)} "
-                                f"candidate unit(s).")
-            st["counts"] = {"entities": len(extraction.entities), "units": len(extraction.knowledge_units)}
-            result["entities"] = [e.model_dump() for e in extraction.entities]
-            run.log_param("extractor", extraction.analyzer_mode)
-
-        with run.step("Ruleset") as st:
-            accepted, rejections, enforced = validate_units(extraction.knowledge_units, doc)
-            st["detail"] = f"{len(accepted)} accepted · {len(rejections)} rejected · rules {', '.join(r.split('_')[0] for r in enforced)}"
-            st["counts"] = {"accepted": len(accepted), "rejected": len(rejections)}
-            result["rejections"] = rejections
-
-        with run.step("Embed") as st:
-            failed, error = _embed_memories(accepted, embedder)
-            if failed:
-                st["status"] = "failed"
-                st["detail"] = (f"{failed} of {len(accepted)} unit(s) not embedded — {error}. They are stored and "
-                                f"searchable by phrase; re-index from Data when the embedding API answers.")
-            else:
-                st["status"] = "completed" if gemma.settings.embeddings_configured else "stubbed"
-                st["detail"] = f"{len(accepted)} vector(s) · {embedder.signature}"
-            st["counts"] = {"vectors": len(accepted) - failed, "failed": failed}
-
-        with run.step("Index (HippoRAG)") as st:
-            names = [e.name for e in extraction.entities]
-            for m in accepted:
-                m["phrases"] = extract_phrases(f"{m['summary']}. {m['rationale_or_constraint']}", names)
-            db.insert_many(db.memories, accepted)
-            g = build_graph(s["synonym_threshold"], force=True)
-            st["detail"] = (f"{sum(len(m['phrases']) for m in accepted)} phrase mention(s); graph now "
-                            f"{g.stats()['phrase_nodes']} phrases · {g.stats()['passage_nodes']} passages · "
-                            f"{g.stats()['synonym_edges']} synonym edges")
-            st["counts"] = g.stats()
-
-        with run.step("Evolve") as st:
-            proposals = propose_evolution(accepted, run.id)
-            thin = [m for m in accepted if not m["verified"]]
-            for m in thin:
-                p = {"id": db.new_id(), "ref": _next_ref("TE"), "kind": "memory", "trigger": "thin_evidence",
-                     "source_memory_id": m["id"], "target_memory_id": None, "relation_type": None,
-                     "target_new_status": None, "score": round(m["confidence_score"] * 100, 1),
-                     "reasoning": f"Extracted with confidence {m['confidence_score']:.2f}, below the "
-                                  f"{s['verify_below_confidence']:.2f} needed to count as verified.",
-                     "engine": params["llm"], "state": "open", "created_at": db.iso(), "run_id": run.id}
-                db.insert_row(db.proposals, p)
-                proposals.append(p)
-            st["detail"] = (f"{sum(1 for p in proposals if p['kind'] == 'evolution')} evolution proposal(s), "
-                            f"{len(thin)} thin-evidence memory(ies) — nothing changes until a person decides.")
-            st["counts"] = {"proposals": len(proposals)}
-            result["proposals"] = proposals
-
-        with run.step("Review") as st:
-            st["status"] = "completed" if not proposals else "skipped"
-            st["detail"] = ("Nothing needs a person." if not proposals
-                            else f"{len(proposals)} case(s) waiting in Review.")
-
-        db.execute(db.update(db.documents).where(db.documents.c.id == doc["id"]).values(
-            stage="Review" if proposals else "Completed", entities=result["entities"]))
-        doc["stage"] = "Review" if proposals else "Completed"
-        run.log_metrics({
-            "chars": len(content.raw_text), "units_extracted": len(extraction.knowledge_units),
-            "units_accepted": len(accepted), "units_rejected": len(rejections),
-            "acceptance_rate": len(accepted) / max(len(extraction.knowledge_units), 1),
-            "proposals": len(proposals), "entities": len(extraction.entities),
-            "non_english": 0 if trans.original_language == "en" else 1,
-        })
-        for m in accepted:
-            m.pop("embedding", None)
-        result["memories"] = accepted
-
-    if not quiet:
-        audit_event(user["username"], user["role"], "Document ingested", doc["title"], "",
-                    f"{len(result['memories'])} memories · {len(result['proposals'])} to review · "
-                    f"{LANGUAGE_LABELS.get(doc['original_language'], doc['original_language'])}")
-        log("INFO", "pipeline", f"Ingested '{doc['title']}' ({filename}) → {len(result['memories'])} memories")
-    return result
+def reembed_all(user: str = "system") -> Dict[str, int]:
+    """Re-embed every chunk with the current encoder (after changing the embedding provider)."""
+    emb = Embedder()
+    rows = db.rows(db.select(db.chunks.c.id, db.chunks.c.text, db.chunks.c.section, db.chunks.c.document_id))
+    titles = {d["id"]: d["title"] for d in db.rows(db.select(db.documents.c.id, db.documents.c.title))}
+    with tracked("maintenance", "Re-embed all chunks", user) as run:
+        vecs = emb.embed([f"{titles.get(r['document_id'], '')} · {r['section']}\n{r['text']}" for r in rows])
+        for r, v in zip(rows, vecs):
+            db.execute(db.update(db.chunks).where(db.chunks.c.id == r["id"]).values(embedding=v,
+                                                                                    embed_signature=emb.signature))
+        run.log_metric("chunks", len(rows))
+    retrieval.invalidate()
+    return {"chunks": len(rows)}

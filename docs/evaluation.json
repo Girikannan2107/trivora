@@ -1,0 +1,664 @@
+{
+ "run_id": "53fab704-b468-4c98-abe3-b92be122d3e3",
+ "engines": {
+  "llm": false,
+  "embeddings": "hashing-lexical:768"
+ },
+ "answers": {
+  "rows": [
+   {
+    "id": "q01",
+    "split": "tune",
+    "as": "manager",
+    "question": "Why did PayKirana switch away from Northbank?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.75,
+    "must_include_ok": true,
+    "cited": [
+     "paykirana-04-board-note-switch-to-credilink.md",
+     "paykirana-04-board-note-switch-to-credilink.md",
+     "paykirana-04-board-note-switch-to-credilink.md",
+     "paykirana-01-decision-northbank-api.md"
+    ],
+    "engine": "extractive",
+    "answer": "Decision \u2014 PayKirana (2026-04-09): We are switching from Northbank's lending API to CrediLink, a UPI credit line aggregator. This replaces the January decision to integrate with Northbank. [2] Why: Northbank's sandbox access was delayed by ten weeks and still had no date. CrediLink is live, already licensed, and integration takes about three weeks. [3]\n\nPayKirana (2026-04-09): Waiting for Northbank; pausing credit and launching the ledger app alone. [4]\n\nPayKirana (2026-01-22): We will offer cre"
+   },
+   {
+    "id": "q02",
+    "split": "tune",
+    "as": "manager",
+    "question": "What did PayKirana originally decide about credit lines, and is it still current?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 1.0,
+    "must_include_ok": true,
+    "cited": [
+     "paykirana-01-decision-northbank-api.md",
+     "paykirana-01-decision-northbank-api.md",
+     "paykirana-04-board-note-switch-to-credilink.md",
+     "paykirana-04-board-note-switch-to-credilink.md"
+    ],
+    "engine": "extractive",
+    "answer": "Decision \u2014 PayKirana (2026-01-22): We will offer credit lines to kirana stores through Northbank's partner lending API. [3] Why: Northbank already lends to small merchants, and its API means we do not need our own NBFC licence. [4] (Later superseded \u2014 see below.)\n\nDecision \u2014 PayKirana (2026-04-09): We are switching from Northbank's lending API to CrediLink, a UPI credit line aggregator. This replaces the January decision to integrate with Northbank. [5] Why: Northbank's sandbox access was delaye"
+   },
+   {
+    "id": "q03",
+    "split": "tune",
+    "as": "mentor",
+    "question": "How did VitalLink fix the telemetry dropouts at night?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 1.0,
+    "must_include_ok": true,
+    "cited": [
+     "vitallink-04-field-report-telemetry-fix.docx",
+     "vitallink-04-field-report-telemetry-fix.docx",
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "engine": "extractive",
+    "answer": "Lesson \u2014 VitalLink (2026-05-28): Solar-powered gateways need a power budget for the worst night, not the average one, and modems need a watchdog. [5]\n\nFix \u2014 VitalLink (2026-05-28): A firmware watchdog that power-cycles the GSM modem when the uplink is lost for more than five minutes. Store-and-forward buffering on the gateway (72 hours of readings), so nothing is lost while offline. Exponential backoff for reconnect retries. A larger battery sized for two days of autonomy, with a low-voltage ala"
+   },
+   {
+    "id": "q04",
+    "split": "tune",
+    "as": "manager",
+    "question": "Why was the AI cough screening feature abandoned?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.75,
+    "must_include_ok": true,
+    "cited": [
+     "vitallink-03-cough-screening-retrospective.md",
+     "vitallink-03-cough-screening-retrospective.md",
+     "vitallink-02-mentor-review-transcript.txt",
+     "vitallink-03-cough-screening-retrospective.md"
+    ],
+    "engine": "extractive",
+    "answer": "Stopped \u2014 VitalLink (2026-02-18): Stopped. The AI cough screening feature was abandoned in February 2026. [1] Why: Accuracy in real wards was 61%, far below the 85% the district TB unit needed. Background noise from fans, generators and crowded waiting rooms caused most of the false positives. This was a technical failure, not a funding one. [7]\n\nDecision \u2014 VitalLink (2025-11-20): we will run a six-week cough screening trial in two PHCs and decide in February whether to continue. [3]\n\nLesson \u2014 V"
+   },
+   {
+    "id": "q05",
+    "split": "tune",
+    "as": "manager",
+    "question": "Why did GreenHaul pause its pilot?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 1.0,
+    "must_include_ok": true,
+    "cited": [
+     "greenhaul-03-pause-retrospective.docx",
+     "greenhaul-03-pause-retrospective.docx",
+     "greenhaul-03-pause-retrospective.docx"
+    ],
+    "engine": "extractive",
+    "answer": "Lesson \u2014 GreenHaul (2025-11-05): Do not start a vehicle-heavy pilot on a one-year grant. [5]\n\nStopped \u2014 GreenHaul (2025-11-05): Paused from November 2025. [3] Why: The state innovation grant was not renewed, and without it the cost per kilometre was 40% above what retailers would pay. This was a funding problem. [7]"
+   },
+   {
+    "id": "q06",
+    "split": "tune",
+    "as": "founder",
+    "question": "Which radio did AgroSense choose for the farm nodes and why?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.5,
+    "must_include_ok": true,
+    "cited": [
+     "agrosense-02-mentor-sync-transcript.txt",
+     "agrosense-01-onboarding-brief.md"
+    ],
+    "engine": "extractive",
+    "answer": "Decision \u2014 AgroSense (2026-07-15): we will use LoRa for the node-to-gateway links and 4G only on the gateway. [1] Why: NB-IoT coverage is unreliable and a SIM per node costs too much.\n\nAgroSense (2026-02-05): Soil moisture and temperature sensor nodes for smallholder farms. [2]"
+   },
+   {
+    "id": "q07",
+    "split": "tune",
+    "as": "manager",
+    "question": "Why was the tutor marketplace stopped?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.5,
+    "must_include_ok": true,
+    "cited": [
+     "learnloop-01-kickoff.md",
+     "learnloop-02-update-december-2025.txt"
+    ],
+    "engine": "extractive",
+    "answer": "Stopped \u2014 LearnLoop (2025-12-15): The tutor marketplace feature was discontinued in December 2025. [2]\n\nRecorded \u2014 LearnLoop (2025-07-01): Pilot a paid tutor marketplace in the second semester. Founder: Ananya Rao. Mentor: Joel Thomas. [1]\n\nDecision \u2014 LearnLoop (2025-12-15): Next semester we will focus on study circles only. [2]"
+   },
+   {
+    "id": "q08",
+    "split": "tune",
+    "as": "manager",
+    "question": "What is the weather on Mars?",
+    "answerable": false,
+    "enough_evidence": false,
+    "evidence_ok": true,
+    "retrieved_ok": null,
+    "citation_precision": null,
+    "must_include_ok": null,
+    "cited": [],
+    "engine": "none",
+    "answer": "I don't have enough evidence in the documents you can access to answer that. Try naming the startup, the decision or the problem, or upload the document that records it."
+   },
+   {
+    "id": "q09",
+    "split": "tune",
+    "as": "founder",
+    "question": "Why did the angel syndicate withdraw PayKirana's term sheet?",
+    "answerable": false,
+    "enough_evidence": false,
+    "evidence_ok": true,
+    "retrieved_ok": null,
+    "citation_precision": null,
+    "must_include_ok": null,
+    "cited": [],
+    "engine": "none",
+    "answer": "I don't have enough evidence in the documents you can access to answer that. Try naming the startup, the decision or the problem, or upload the document that records it."
+   },
+   {
+    "id": "q10",
+    "split": "tune",
+    "as": "manager",
+    "question": "How many kirana stores are in the PayKirana pilot?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.6666666666666666,
+    "must_include_ok": true,
+    "cited": [
+     "paykirana-03-update-march-2026.md",
+     "paykirana-02-pilot-plan.eml",
+     "paykirana-04-board-note-switch-to-credilink.md"
+    ],
+    "engine": "extractive",
+    "answer": "Recorded \u2014 PayKirana (2026-03-10): 80 kirana stores in Coimbatore, with the pilot launch planned for 1 June 2026. [1]\n\nDecision \u2014 PayKirana (2026-03-03): we will onboard 120 kirana stores in Coimbatore, and the pilot launch date is 15 May 2026. [2]\n\nRecorded \u2014 PayKirana (2026-03-10): The ledger app is in beta with 15 stores. [1]\n\nNote: the earlier decision (\u201cWe will offer credit lines to kirana stores through Northbank's partner lending API.\u201d) was superseded on 2026-04-09: We are switching from "
+   },
+   {
+    "id": "q11",
+    "split": "tune",
+    "as": "manager",
+    "question": "What lesson did the hub learn at the Demo Day retrospective?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.3333333333333333,
+    "must_include_ok": true,
+    "cited": [
+     "hub-03-demo-day-retro-transcript.txt",
+     "paykirana-05-mentor-review-transcript.txt",
+     "hub-04-mentor-council-notes.md"
+    ],
+    "engine": "extractive",
+    "answer": "Lesson \u2014 Hub (2026-08-05): keep a one-page metrics sheet updated every month, not just before demo day. [1]\n\nLesson \u2014 PayKirana (2026-05-20): get sandbox access in writing, with a date, before building on a partner API. [2]\n\nHub (2026-09-15): Discussed which startups need extra support before Demo Day 2027. [4]"
+   },
+   {
+    "id": "q12",
+    "split": "tune",
+    "as": "manager",
+    "question": "What changed in the state EV subsidy policy?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.3333333333333333,
+    "must_include_ok": true,
+    "cited": [
+     "hub-02-policy-update-ev-subsidy.md",
+     "greenhaul-01-kickoff.md",
+     "greenhaul-02-grant-not-renewed.eml"
+    ],
+    "engine": "extractive",
+    "answer": "Change \u2014 Hub (2026-10-20): The state electric vehicle policy reopened applications for commercial EV subsidies in October 2026. Eligible startups can claim up to 25% of the vehicle cost for electric goods carriers, including e-vans and e-rickshaws. [1]\n\nGreenHaul (2025-06-10): A pilot with 3 refrigerated e-vans in Tiruppur from August 2025, funded by a state innovation grant. [5]\n\nGreenHaul (2025-10-28): The state innovation grant was not renewed for the second year. [6]"
+   },
+   {
+    "id": "h01",
+    "split": "held_out",
+    "as": "manager",
+    "question": "Why did VitalLink choose LoRa instead of Wi-Fi?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 1.0,
+    "must_include_ok": true,
+    "cited": [
+     "vitallink-01-kickoff-review.md",
+     "vitallink-01-kickoff-review.md"
+    ],
+    "engine": "extractive",
+    "answer": "Decision \u2014 VitalLink (2025-08-14): We decided to use LoRa radios between the wearables and the gateway instead of Wi-Fi. [1] Why: PHC buildings have no reliable Wi-Fi and LoRa reaches across the whole campus. Alternatives considered: a Wi-Fi mesh, and Bluetooth with a phone as relay.\n\nVitalLink (2025-08-14): VitalLink builds low-cost vitals monitoring kits for rural primary health centres (PHCs). [2]"
+   },
+   {
+    "id": "h02",
+    "split": "held_out",
+    "as": "manager",
+    "question": "What was the root cause of the night-time data gaps at the PHCs?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 1.0,
+    "must_include_ok": true,
+    "cited": [
+     "vitallink-04-field-report-telemetry-fix.docx",
+     "vitallink-04-field-report-telemetry-fix.docx",
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "engine": "extractive",
+    "answer": "Problem \u2014 VitalLink (2026-05-28): From March 2026, vitals readings from three PHCs went missing for several hours every night. The wearables kept measuring, but the dashboard showed nothing between about 2 am and 6 am, and then a burst of readings arrived after sunrise. [2] Why: The PHC gateways run on a solar panel and a 12 V battery. Before dawn the battery voltage dipped below 11.6 V and the GSM modem browned out. The gateway lost its uplink, and the modem did not reconnect on its own until t"
+   },
+   {
+    "id": "h03",
+    "split": "held_out",
+    "as": "founder",
+    "question": "How did LearnLoop improve student engagement?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.5,
+    "must_include_ok": true,
+    "cited": [
+     "learnloop-03-engagement-report.md",
+     "learnloop-01-kickoff.md"
+    ],
+    "engine": "extractive",
+    "answer": "Fix \u2014 LearnLoop (2026-03-18): Weekly circle schedules, gentle reminders at 7 pm, and streaks for regular attendance. [4]\n\nLearnLoop (2025-07-01): LearnLoop is a peer learning app for engineering students in our college. [5]"
+   },
+   {
+    "id": "h04",
+    "split": "held_out",
+    "as": "manager",
+    "question": "What should a startup do before building on a partner API?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.2,
+    "must_include_ok": true,
+    "cited": [
+     "paykirana-05-mentor-review-transcript.txt",
+     "paykirana-01-decision-northbank-api.md",
+     "vitallink-03-cough-screening-retrospective.md",
+     "paykirana-01-decision-northbank-api.md",
+     "paykirana-04-board-note-switch-to-credilink.md"
+    ],
+    "engine": "extractive",
+    "answer": "Lesson \u2014 PayKirana (2026-05-20): get sandbox access in writing, with a date, before building on a partner API. [1]\n\nDecision \u2014 PayKirana (2026-01-22): We will offer credit lines to kirana stores through Northbank's partner lending API. [2] Why: Northbank already lends to small merchants, and its API means we do not need our own NBFC licence. [6] (Later superseded \u2014 see below.)\n\nVitalLink (2026-02-18): Test machine learning models on audio from the real environment before building features around"
+   },
+   {
+    "id": "h05",
+    "split": "held_out",
+    "as": "founder",
+    "question": "What did the mentor council agree about decision records?",
+    "answerable": false,
+    "enough_evidence": true,
+    "evidence_ok": false,
+    "retrieved_ok": null,
+    "citation_precision": null,
+    "must_include_ok": null,
+    "cited": [
+     "hub-01-programme-handbook.md",
+     "agrosense-02-mentor-sync-transcript.txt"
+    ],
+    "engine": "extractive",
+    "answer": "Decision \u2014 AgroSense (2026-07-15): we will use LoRa for the node-to-gateway links and 4G only on the gateway. [2] Why: NB-IoT coverage is unreliable and a SIM per node costs too much.\n\nHub (2026-01-10): Every startup files a monthly update, and a decision record for any major change. [1]"
+   },
+   {
+    "id": "h06",
+    "split": "held_out",
+    "as": "manager",
+    "question": "What did the mentor council agree about decision records?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.3333333333333333,
+    "must_include_ok": true,
+    "cited": [
+     "hub-04-mentor-council-notes.md",
+     "vitallink-02-mentor-review-transcript.txt",
+     "paykirana-04-board-note-switch-to-credilink.md"
+    ],
+    "engine": "extractive",
+    "answer": "Decision \u2014 VitalLink (2025-11-20): we will run a six-week cough screening trial in two PHCs and decide in February whether to continue. [2]\n\nHub (2026-09-15): Agreed that mentors review decision records within one week of filing. [1]\n\nNote: the earlier decision (\u201cWe will offer credit lines to kirana stores through Northbank's partner lending API.\u201d) was superseded on 2026-04-09: We are switching from Northbank's lending API to CrediLink, a UPI credit line aggregator. This replaces the January dec"
+   },
+   {
+    "id": "h07",
+    "split": "held_out",
+    "as": "mentor",
+    "question": "What battery do AgroSense gateways use?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.5,
+    "must_include_ok": true,
+    "cited": [
+     "agrosense-03-update-september-2026.md",
+     "agrosense-issue-morning-data-gaps.md"
+    ],
+    "engine": "extractive",
+    "answer": "AgroSense (2026-09-02): Gateway power: a 60 W panel and a 7 Ah battery per gateway. [1]\n\nAgroSense (2026-11-24): The affected farms are the ones on gateways with the smaller 7 Ah battery. [4]"
+   },
+   {
+    "id": "h08",
+    "split": "held_out",
+    "as": "manager",
+    "question": "What reusable assets did the cough screening trial leave behind?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 1.0,
+    "must_include_ok": true,
+    "cited": [
+     "vitallink-03-cough-screening-retrospective.md",
+     "vitallink-03-cough-screening-retrospective.md",
+     "vitallink-03-cough-screening-retrospective.md"
+    ],
+    "engine": "extractive",
+    "answer": "Stopped \u2014 VitalLink (2026-02-18): Stopped. The AI cough screening feature was abandoned in February 2026. [4] Why: Accuracy in real wards was 61%, far below the 85% the district TB unit needed. Background noise from fans, generators and crowded waiting rooms caused most of the false positives. This was a technical failure, not a funding one. [7]\n\nVitalLink (2026-02-18): 1,200 labelled cough clips (consented and anonymised) and the audio recording firmware. [1]"
+   },
+   {
+    "id": "h09",
+    "split": "held_out",
+    "as": "manager",
+    "question": "What is the capital of Atlantis?",
+    "answerable": false,
+    "enough_evidence": false,
+    "evidence_ok": true,
+    "retrieved_ok": null,
+    "citation_precision": null,
+    "must_include_ok": null,
+    "cited": [],
+    "engine": "none",
+    "answer": "I don't have enough evidence in the documents you can access to answer that. Try naming the startup, the decision or the problem, or upload the document that records it."
+   },
+   {
+    "id": "h10",
+    "split": "held_out",
+    "as": "manager",
+    "question": "What data completeness did AgroSense reach in October?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 0.5,
+    "must_include_ok": true,
+    "cited": [
+     "agrosense-04-pilot-metrics-october.csv",
+     "vitallink-01-kickoff-review.md"
+    ],
+    "engine": "extractive",
+    "answer": "AgroSense (2026-10-12): | Average data completeness | 83% | October 2026 | [1]\n\nVitalLink (2025-08-14): Reach 95% data completeness (the share of expected readings that reach the dashboard). [2]"
+   },
+   {
+    "id": "h11",
+    "split": "held_out",
+    "as": "manager",
+    "question": "What did GreenHaul learn about vehicle-heavy pilots?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 1.0,
+    "must_include_ok": true,
+    "cited": [
+     "greenhaul-03-pause-retrospective.docx"
+    ],
+    "engine": "extractive",
+    "answer": "Lesson \u2014 GreenHaul (2025-11-05): Do not start a vehicle-heavy pilot on a one-year grant. [1]\n\nLesson \u2014 GreenHaul (2025-11-05): Model the chiller's power draw before choosing vehicles. [1]"
+   },
+   {
+    "id": "h12",
+    "split": "held_out",
+    "as": "founder",
+    "question": "Who mentors AgroSense?",
+    "answerable": true,
+    "enough_evidence": true,
+    "evidence_ok": true,
+    "retrieved_ok": true,
+    "citation_precision": 1.0,
+    "must_include_ok": true,
+    "cited": [
+     "hub-01-programme-handbook.md",
+     "agrosense-01-onboarding-brief.md"
+    ],
+    "engine": "extractive",
+    "answer": "Hub (2026-01-10): Dr. Arun Prakash \u2014 IoT and hardware; mentors AgroSense and VitalLink. [1]\n\nAgroSense (2026-02-05): Mentors: Dr. Arun Prakash (IoT) and Joel Thomas (product). [2]"
+   }
+  ],
+  "tune": {
+   "questions": 12,
+   "evidence_decision_accuracy": 1.0,
+   "source_recall": 1.0,
+   "citation_precision": 0.683,
+   "key_fact_rate": 1.0
+  },
+  "held_out": {
+   "questions": 12,
+   "evidence_decision_accuracy": 0.917,
+   "source_recall": 1.0,
+   "citation_precision": 0.703,
+   "key_fact_rate": 1.0
+  },
+  "all": {
+   "questions": 24,
+   "evidence_decision_accuracy": 0.958,
+   "source_recall": 1.0,
+   "citation_precision": 0.693,
+   "key_fact_rate": 1.0
+  }
+ },
+ "baseline": {
+  "tune": {
+   "questions": 12,
+   "evidence_decision_accuracy": 1.0,
+   "source_recall": 0.9,
+   "citation_precision": 0.642,
+   "key_fact_rate": 0.9
+  },
+  "held_out": {
+   "questions": 12,
+   "evidence_decision_accuracy": 1.0,
+   "source_recall": 1.0,
+   "citation_precision": 0.767,
+   "key_fact_rate": 1.0
+  },
+  "all": {
+   "questions": 24,
+   "evidence_decision_accuracy": 1.0,
+   "source_recall": 0.95,
+   "citation_precision": 0.704,
+   "key_fact_rate": 0.95
+  }
+ },
+ "retrieval": {
+  "hybrid": 1.0,
+  "vector_only": 0.95,
+  "questions": 20
+ },
+ "discovery": {
+  "cases": 10,
+  "passed": 10,
+  "precision_on_labelled": 1.0,
+  "recall": 1.0,
+  "look_alikes_rejected": 1.0,
+  "every_match_has_evidence": true,
+  "rows": [
+   {
+    "id": "d01",
+    "kind": "issue",
+    "ok": true,
+    "found": [
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "expected": [
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "must_reject": [
+     "learnloop-03-engagement-report.md"
+    ],
+    "evidence_ok": true
+   },
+   {
+    "id": "d02",
+    "kind": "issue",
+    "ok": true,
+    "found": [
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "expected": [
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "must_reject": [
+     "learnloop-03-engagement-report.md"
+    ],
+    "evidence_ok": true
+   },
+   {
+    "id": "d03",
+    "kind": "issue",
+    "ok": true,
+    "found": [],
+    "expected": [],
+    "must_reject": [
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "evidence_ok": true
+   },
+   {
+    "id": "d04",
+    "kind": "idea",
+    "ok": true,
+    "found": [
+     "greenhaul-02-grant-not-renewed.eml",
+     "greenhaul-03-pause-retrospective.docx"
+    ],
+    "expected": [
+     "greenhaul-03-pause-retrospective.docx"
+    ],
+    "must_reject": [],
+    "evidence_ok": true
+   },
+   {
+    "id": "d05",
+    "kind": "idea",
+    "ok": true,
+    "found": [],
+    "expected": [],
+    "must_reject": [
+     "greenhaul-03-pause-retrospective.docx"
+    ],
+    "evidence_ok": true
+   },
+   {
+    "id": "d06",
+    "kind": "idea",
+    "ok": true,
+    "found": [
+     "greenhaul-02-grant-not-renewed.eml",
+     "greenhaul-03-pause-retrospective.docx"
+    ],
+    "expected": [
+     "greenhaul-03-pause-retrospective.docx"
+    ],
+    "must_reject": [],
+    "evidence_ok": true
+   },
+   {
+    "id": "d07",
+    "kind": "issue",
+    "ok": true,
+    "found": [],
+    "expected": [],
+    "must_reject": [
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "evidence_ok": true
+   },
+   {
+    "id": "d08",
+    "kind": "issue",
+    "ok": true,
+    "found": [
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "expected": [
+     "vitallink-04-field-report-telemetry-fix.docx"
+    ],
+    "must_reject": [],
+    "evidence_ok": true
+   },
+   {
+    "id": "d09",
+    "kind": "issue",
+    "ok": true,
+    "found": [
+     "learnloop-03-engagement-report.md"
+    ],
+    "expected": [],
+    "must_reject": [],
+    "evidence_ok": true
+   },
+   {
+    "id": "d10",
+    "kind": "idea",
+    "ok": true,
+    "found": [
+     "vitallink-03-cough-screening-retrospective.md"
+    ],
+    "expected": [
+     "vitallink-03-cough-screening-retrospective.md"
+    ],
+    "must_reject": [],
+    "evidence_ok": true
+   }
+  ]
+ },
+ "memory": {
+  "supersede": {
+   "expected": 1,
+   "found": 1,
+   "proposed": 1,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "contradiction": {
+   "expected": 1,
+   "found": 1,
+   "proposed": 1,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "cemetery": {
+   "expected": 3,
+   "correct_reason": 3,
+   "records": 4
+  }
+ },
+ "leaks": {
+  "users": 10,
+  "checks": 774,
+  "leaks": [],
+  "passed": true
+ }
+}

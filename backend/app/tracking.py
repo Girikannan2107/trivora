@@ -2,7 +2,7 @@
 
 A run belongs to an experiment (``ingestion``, ``retrieval``, ``evaluation``,
 ``maintenance``), carries params, metrics, tags and an ordered list of steps with their
-status and duration. Runs are always written to TRIVORA's own database, so the Flow Track
+status and duration. Runs are always written to Echo's own database, so the Flow Track
 page works anywhere. When ``MLFLOW_TRACKING_URI`` is set, each finished run is mirrored to
 that MLflow server through its REST API (experiments are created on first use).
 """
@@ -19,10 +19,11 @@ from . import db
 from .config import get_settings
 
 EXPERIMENTS = {
-    "ingestion": "Document → memory pipeline: parse, OCR, translate, extract, ruleset, embed, index, evolve",
-    "retrieval": "Déjà vu checks and grounded answers through the HippoRAG graph",
-    "evaluation": "Engine against reviewers' decisions; HippoRAG against dense retrieval",
-    "maintenance": "Re-index, seed and data operations",
+    "ingestion": "Document pipeline: validate, parse, translate, chunk, extract, embed, link, discover",
+    "retrieval": "Ask Echo answers: rewrite, hybrid retrieval, evidence check, grounded answer",
+    "discovery": "Forgotten Knowledge Discovery: candidates, judge, evidence check, notify",
+    "evaluation": "Answer, citation, discovery and leak evaluation; hybrid against vector-only",
+    "maintenance": "Seed, re-index and data operations",
 }
 
 
@@ -161,22 +162,60 @@ def mlflow_configured() -> bool:
     return bool(s.MLFLOW_TRACKING_URI) and enabled
 
 
+_dbx_token: Dict[str, Any] = {"value": "", "expires": 0.0}
+
+
+def databricks_token() -> str:
+    """OAuth machine-to-machine token for the app's service principal (DATABRICKS_CLIENT_ID/SECRET)."""
+    import os
+
+    if _dbx_token["value"] and _dbx_token["expires"] > time.time() + 60:
+        return _dbx_token["value"]
+    host = os.environ.get("DATABRICKS_HOST", "").rstrip("/")
+    if host and not host.startswith("http"):
+        host = "https://" + host
+    cid, secret = os.environ.get("DATABRICKS_CLIENT_ID", ""), os.environ.get("DATABRICKS_CLIENT_SECRET", "")
+    if not (host and cid and secret):
+        return os.environ.get("DATABRICKS_TOKEN", "")
+    r = httpx.post(f"{host}/oidc/v1/token", auth=(cid, secret),
+                   data={"grant_type": "client_credentials", "scope": "all-apis"}, timeout=8.0)
+    r.raise_for_status()
+    body = r.json()
+    _dbx_token.update(value=body["access_token"], expires=time.time() + int(body.get("expires_in", 3600)))
+    return _dbx_token["value"]
+
+
+def _tracking_base() -> str:
+    import os
+
+    uri = get_settings().MLFLOW_TRACKING_URI
+    if uri == "databricks":
+        host = os.environ.get("DATABRICKS_HOST", "").rstrip("/")
+        return host if host.startswith("http") else "https://" + host
+    return uri
+
+
 def _mlflow_client() -> httpx.Client:
     s = get_settings()
     headers = {"Content-Type": "application/json"}
     auth = None
-    if s.MLFLOW_TRACKING_TOKEN:
+    if s.MLFLOW_TRACKING_URI == "databricks":
+        headers["Authorization"] = f"Bearer {databricks_token()}"
+    elif s.MLFLOW_TRACKING_TOKEN:
         headers["Authorization"] = f"Bearer {s.MLFLOW_TRACKING_TOKEN}"
     elif s.MLFLOW_TRACKING_USERNAME:
         auth = (s.MLFLOW_TRACKING_USERNAME, s.MLFLOW_TRACKING_PASSWORD)
-    return httpx.Client(base_url=s.MLFLOW_TRACKING_URI + "/api/2.0/mlflow", headers=headers, auth=auth, timeout=6.0)
+    return httpx.Client(base_url=_tracking_base() + "/api/2.0/mlflow", headers=headers, auth=auth, timeout=6.0)
 
 
 _experiment_ids: Dict[str, str] = {}
 
 
 def _experiment_id(client: httpx.Client, name: str) -> str:
-    full = f"{get_settings().MLFLOW_EXPERIMENT_PREFIX}-{name}"
+    s = get_settings()
+    full = f"{s.MLFLOW_EXPERIMENT_PREFIX}-{name}"
+    if s.MLFLOW_TRACKING_URI == "databricks" and not full.startswith("/"):
+        full = f"/Shared/{full}"  # Databricks experiments live in the workspace tree
     if full in _experiment_ids:
         return _experiment_ids[full]
     r = client.get("/experiments/get-by-name", params={"experiment_name": full})
@@ -198,7 +237,7 @@ def mirror_to_mlflow(run: TrackedRun, status: str, duration_ms: int) -> tuple[st
         exp_id = _experiment_id(client, run.experiment)
         r = client.post("/runs/create", json={
             "experiment_id": exp_id, "run_name": run.name[:250], "start_time": int(run.started * 1000),
-            "tags": [{"key": "mlflow.user", "value": run.user}, {"key": "trivora.run_id", "value": run.id}],
+            "tags": [{"key": "mlflow.user", "value": run.user}, {"key": "echo.run_id", "value": run.id}],
         })
         r.raise_for_status()
         mlflow_run_id = r.json()["run"]["info"]["run_id"]
@@ -208,7 +247,7 @@ def mirror_to_mlflow(run: TrackedRun, status: str, duration_ms: int) -> tuple[st
             metrics.append({"key": f"step_ms.{st['name']}"[:250], "value": float(st["duration_ms"]),
                             "timestamp": now_ms, "step": st["index"]})
         tags = [{"key": k[:250], "value": str(v)[:5000]} for k, v in run.tags.items()]
-        tags.append({"key": "trivora.steps", "value": " → ".join(f"{s['name']}:{s['status']}" for s in run.steps)[:5000]})
+        tags.append({"key": "echo.steps", "value": " → ".join(f"{s['name']}:{s['status']}" for s in run.steps)[:5000]})
         client.post("/runs/log-batch", json={"run_id": mlflow_run_id, "params": params[:100],
                                              "metrics": metrics[:1000], "tags": tags[:100]}).raise_for_status()
         client.post("/runs/update", json={"run_id": mlflow_run_id, "status": status,
@@ -219,13 +258,13 @@ def mirror_to_mlflow(run: TrackedRun, status: str, duration_ms: int) -> tuple[st
 def check_mlflow() -> Dict[str, Any]:
     s = get_settings()
     if not s.MLFLOW_TRACKING_URI:
-        return {"state": "local", "detail": "Runs recorded in TRIVORA's database (set MLFLOW_TRACKING_URI to mirror)."}
+        return {"state": "local", "detail": "Runs recorded in Echo's database (set MLFLOW_TRACKING_URI to mirror)."}
     try:
         with _mlflow_client() as client:
             r = client.get("/experiments/search", params={"max_results": 1})
             if r.status_code >= 400:
                 r = client.post("/experiments/search", json={"max_results": 1})
             r.raise_for_status()
-        return {"state": "connected", "detail": f"MLflow at {s.MLFLOW_TRACKING_URI} answered."}
+        return {"state": "connected", "detail": f"MLflow at {_tracking_base()} answered."}
     except Exception as exc:
         return {"state": "unreachable", "detail": f"{type(exc).__name__}: {exc}"[:200]}
