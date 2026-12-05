@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/components/dejavuradartab.tsx","./src/components/groundedchattab.tsx","./src/components/ingestionpipelinetab.tsx","./src/components/memorygraphtab.tsx"],"version":"5.9.3"}
