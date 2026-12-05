@@ -1,54 +1,19 @@
-"""Pydantic schemas and domain models for Project Echo."""
+"""Shared pydantic schemas for TRIVORA."""
+
+from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional
+from typing import List, Literal, Optional
+
 from pydantic import BaseModel, Field
 
 SourceType = Literal["pdf", "pptx", "transcript", "scan", "text"]
 MemoryType = Literal["DECISION", "REJECTED_DECISION", "PROBLEM_SOLUTION", "CONSTRAINT_CHANGE"]
 MemoryStatus = Literal["ACTIVE", "SUPERSEDED", "REVOKED_CANDIDATE"]
 RelationType = Literal["SUPERSEDES", "SOLVES", "INVALIDATES_CONSTRAINT", "RELATED_TO"]
+Role = Literal["admin", "analyst", "learner"]
 
-
-class DocumentRecord(BaseModel):
-    id: str
-    title: str
-    source_type: SourceType
-    project_name: str
-    team_name: str
-    author: str = "Unknown"
-    original_language: str = "en"
-    raw_text: str
-    translated_text: str
-    doc_date: datetime
-    created_at: datetime
-
-
-class MemoryRecord(BaseModel):
-    id: str
-    document_id: str
-    memory_type: MemoryType
-    summary: str
-    rationale_or_constraint: str
-    status: MemoryStatus = "ACTIVE"
-    project_name: str
-    team_name: str
-    memory_date: datetime
-    confidence_score: float = Field(ge=0.0, le=1.0)
-    embedding: Optional[List[float]] = None
-    # Enriched join fields
-    doc_title: Optional[str] = None
-    original_language: Optional[str] = None
-    similarity: Optional[float] = None
-
-
-class EdgeRecord(BaseModel):
-    id: str
-    source_memory_id: str
-    target_memory_id: str
-    relation_type: RelationType
-    reasoning: str
-    created_at: datetime
+MEMORY_TYPES = ["DECISION", "REJECTED_DECISION", "PROBLEM_SOLUTION", "CONSTRAINT_CHANGE"]
 
 
 class ExtractedEntity(BaseModel):
@@ -68,103 +33,47 @@ class DualLevelExtractionResult(BaseModel):
     entities: List[ExtractedEntity] = Field(default_factory=list)
     knowledge_units: List[ExtractedKnowledgeUnit] = Field(default_factory=list)
     filtered_low_confidence: int = 0
-    analyzer_mode: str = "gemma4"
+    analyzer_mode: str = "gemma"
 
 
 class PipelineStepStatus(BaseModel):
     step: str
-    status: Literal["completed", "skipped", "stubbed"]
+    status: Literal["completed", "skipped", "stubbed", "failed", "unavailable"]
     detail: str
 
 
+# ---- request bodies -------------------------------------------------------
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+    workspace: Optional[Literal["workspace", "admin"]] = None
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8)
+
+
 class IngestTextRequest(BaseModel):
-    title: str
+    title: str = Field(min_length=3)
     source_type: SourceType = "text"
-    project_name: str
-    team_name: str
-    author: str = "Engineering Team"
+    project_name: str = Field(min_length=2)
+    team_name: str = Field(min_length=2)
+    author: str = "Program Team"
     doc_date: Optional[datetime] = None
-    content: str
+    content: str = Field(min_length=20)
 
 
-class MentalModelUpdate(BaseModel):
-    new_memory_id: str
-    target_memory_id: str
-    relation_type: RelationType
-    target_new_status: Optional[MemoryStatus] = None
-    reasoning: str
-    similarity: float
-
-
-class RulesetRejection(BaseModel):
-    rule_id: str
-    reason: str
-    candidate_summary: str
-    confidence_score: float
-
-
-class RulesetAuditResult(BaseModel):
-    accepted_count: int
-    rejected_count: int
-    rejections: List[RulesetRejection] = Field(default_factory=list)
-    enforced_rules: List[str] = Field(default_factory=list)
-
-
-class IngestResponse(BaseModel):
-    document: DocumentRecord
-    pipeline_steps: List[PipelineStepStatus]
-    entities: List[ExtractedEntity]
-    memories_created: List[MemoryRecord]
-    filtered_low_confidence_count: int
-    ruleset_audit: Optional[RulesetAuditResult] = None
-    mental_model_updates: List[MentalModelUpdate]
+class DecideRequest(BaseModel):
+    decision: Literal["confirm", "reject", "need_info"]
+    note: str = ""
 
 
 class DejaVuRequest(BaseModel):
-    current_project: str = "Current Initiative"
+    current_project: str = "New proposal"
     query_text: str = Field(min_length=3)
     top_k: int = Field(default=5, ge=1, le=20)
-
-
-class DejaVuEvolutionItem(BaseModel):
-    edge_id: str
-    relation_type: RelationType
-    reasoning: str
-    related_memory_id: str
-    related_summary: str
-    related_project: str
-    related_team: str
-    related_date: datetime
-    related_doc_title: str
-
-
-class DejaVuAlertCard(BaseModel):
-    memory_id: str
-    memory_type: MemoryType
-    status: MemoryStatus
-    past_match: str
-    past_project: str
-    past_team: str
-    past_date: datetime
-    why_it_happened_then: str
-    what_has_changed_since: str
-    recommended_action: str
-    evolution_edges: List[DejaVuEvolutionItem] = Field(default_factory=list)
-    relevance_score: float
-    score_breakdown: Dict[str, float]
-    source_doc_id: str
-    source_doc_title: str
-    original_language: str = "en"
-
-
-class DejaVuResponse(BaseModel):
-    query_text: str
-    current_project: str
-    deja_vu_detected: bool
-    alerts: List[DejaVuAlertCard]
-    documents_referenced_count: int
-    projects_referenced_count: int
-    top_relevance_score: float
 
 
 class ChatMessage(BaseModel):
@@ -178,24 +87,32 @@ class AskRequest(BaseModel):
     history: List[ChatMessage] = Field(default_factory=list)
 
 
-class CitationSource(BaseModel):
-    memory_id: str
-    document_id: str
-    doc_title: str
-    doc_date: str
-    project_name: str
-    team_name: str
-    memory_type: MemoryType
-    status: MemoryStatus
-    summary: str
-    rationale_or_constraint: str
-    relevance: float
-    hop_depth: int = 0
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=40, pattern=r"^[a-zA-Z0-9._-]+$")
+    full_name: str = Field(min_length=2)
+    email: str = ""
+    role: Role = "analyst"
+    password: str = Field(min_length=8)
 
 
-class AskResponse(BaseModel):
-    answer: str
-    grounding_score: int = Field(ge=0, le=100)
-    grounding_explanation: str
-    citations: List[CitationSource]
-    traversed_edges_count: int
+class UserUpdate(BaseModel):
+    role: Optional[Role] = None
+    active: Optional[bool] = None
+    full_name: Optional[str] = None
+    reset_password: Optional[str] = Field(default=None, min_length=8)
+
+
+class CourseCreate(BaseModel):
+    title: str = Field(min_length=3)
+    description: str = ""
+    space: Optional[str] = None
+    memory_ids: List[str] = Field(default_factory=list)
+
+
+class ProgressRequest(BaseModel):
+    lesson_id: str
+    answer: Optional[str] = None
+
+
+class SettingsUpdate(BaseModel):
+    values: dict

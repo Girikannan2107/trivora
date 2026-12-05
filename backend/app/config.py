@@ -1,10 +1,24 @@
-"""Application configuration for Project Echo (TRIVORA 2026)."""
+"""Configuration for TRIVORA — Incubation Hub Knowledge & Institutional Memory."""
 
-from functools import lru_cache
+from __future__ import annotations
+
+import os
 import re
+from functools import lru_cache
 from typing import List
+
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+VERSION = "2.0.0"
+
+
+def _default_database_url() -> str:
+    # Vercel's filesystem is read-only except /tmp; locally keep the file next to the backend.
+    if os.environ.get("VERCEL"):
+        return "sqlite:////tmp/trivora.db"
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return "sqlite:///" + os.path.join(here, "trivora.db")
 
 
 class Settings(BaseSettings):
@@ -14,85 +28,85 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # App
-    APP_NAME: str = "Project Echo — Institutional Memory & Déjà Vu System"
+    APP_NAME: str = "TRIVORA"
+    ORG_NAME: str = "Incubation Hub"
+    ORG_UNIT: str = "Cohort Knowledge & Institutional Memory"
     APP_ENV: str = "development"
-    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000,*"
+    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
     AUTO_SEED_DEMO: bool = True
 
-    # 1. Supabase (PostgreSQL + pgvector)
-    SUPABASE_URL: str = ""
-    SUPABASE_SERVICE_KEY: str = ""
-    SUPABASE_SECRET_KEY: str = ""
-    SUPABASE_PUBLISHABLE_KEY: str = ""
-    SUPABASE_JWKS_URL: str = ""
+    # Persistence: any SQLAlchemy URL. Postgres (Supabase / Neon / Vercel Postgres) for a
+    # shared deployment, SQLite otherwise.
     DATABASE_URL: str = ""
 
-    @property
-    def effective_supabase_key(self) -> str:
-        return self.SUPABASE_SECRET_KEY or self.SUPABASE_SERVICE_KEY
+    # Sign-in tokens. Set JWT_SECRET in production so every serverless instance agrees.
+    JWT_SECRET: str = ""
+    TOKEN_HOURS: int = 12
 
-    @field_validator("SUPABASE_URL", mode="before")
-    @classmethod
-    def normalize_supabase_url(cls, value: str) -> str:
-        val = (value or "").strip().rstrip("/")
-        match = re.match(r"^https?://supabase\.com/dashboard/project/([a-z0-9-]+)", val, flags=re.IGNORECASE)
-        if match:
-            return f"https://{match.group(1)}.supabase.co"
-        return val
-
-    # 2. Indian Language Translator API (Sarvam / Bhashini / Google)
-    TRANSLATOR_PROVIDER: str = "sarvam"  # sarvam | bhashini | google | custom
+    # Indian-language translator (sarvam | bhashini | google | custom)
+    TRANSLATOR_PROVIDER: str = "sarvam"
     TRANSLATOR_API_URL: str = ""
     TRANSLATOR_API_KEY: str = ""
-    TRANSLATOR_USER_ID: str = ""  # Optional for Bhashini ULCA
-    MURIL_API_KEY: str = ""  # Optional HuggingFace token for google/muril-base-cased
+    TRANSLATOR_USER_ID: str = ""
 
-    # 3. Gemma 4 LLM API (Google AI Studio / OpenRouter / HuggingFace / vLLM)
-    GEMMA_PROVIDER: str = "openai_compatible"  # google_ai_studio | openai_compatible
+    # Gemma LLM (google_ai_studio | openai_compatible)
+    GEMMA_PROVIDER: str = "openai_compatible"
     GEMMA_API_URL: str = ""
     GEMMA_API_KEY: str = ""
     GEMMA_MODEL_NAME: str = "gemma-4-27b-it"
 
-    # 4. Embedding Model API (768-dim vector)
-    EMBEDDING_PROVIDER: str = "openai_compatible"  # google_ai_studio | openai_compatible | huggingface | local
+    # Embeddings (google_ai_studio | openai_compatible | huggingface)
+    EMBEDDING_PROVIDER: str = "openai_compatible"
     EMBEDDING_API_URL: str = ""
     EMBEDDING_API_KEY: str = ""
     EMBEDDING_MODEL_NAME: str = "gemini-embedding-001"
     EMBEDDING_DIM: int = 768
 
+    # Experiment tracking: runs are always recorded in TRIVORA's own database; when an
+    # MLflow tracking server is given they are mirrored there through its REST API.
+    MLFLOW_TRACKING_URI: str = ""
+    MLFLOW_TRACKING_TOKEN: str = ""
+    MLFLOW_TRACKING_USERNAME: str = ""
+    MLFLOW_TRACKING_PASSWORD: str = ""
+    MLFLOW_EXPERIMENT_PREFIX: str = "trivora"
+
+    @field_validator("MLFLOW_TRACKING_URI", "GEMMA_API_URL", "EMBEDDING_API_URL", "TRANSLATOR_API_URL", mode="before")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return (value or "").strip().rstrip("/")
+
+    @property
+    def database_url(self) -> str:
+        url = (self.DATABASE_URL or "").strip()
+        if not url:
+            return _default_database_url()
+        # SQLAlchemy needs an explicit driver for psycopg 3.
+        url = re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
+        return url
+
+    @property
+    def is_ephemeral_store(self) -> bool:
+        return self.database_url.startswith("sqlite:////tmp")
+
+    @property
+    def jwt_secret(self) -> str:
+        return self.JWT_SECRET or "trivora-development-secret-change-me"
+
     @property
     def cors_origins_list(self) -> List[str]:
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip() and o.strip() != "*"]
 
-    def connector_status(self) -> dict[str, dict[str, object]]:
-        return {
-            "supabase": {
-                "configured": bool(self.SUPABASE_URL and self.effective_supabase_key) or bool(self.DATABASE_URL),
-                "mode": "live" if ((self.SUPABASE_URL and self.effective_supabase_key) or self.DATABASE_URL) else "in_memory_stub",
-            },
-            "local_ocr": {
-                "configured": True,
-                "engine": "rapidocr_onnxruntime",
-                "mode": "local",
-            },
-            "translator": {
-                "configured": bool(self.TRANSLATOR_API_URL and self.TRANSLATOR_API_KEY),
-                "provider": self.TRANSLATOR_PROVIDER,
-                "mode": "live" if (self.TRANSLATOR_API_URL and self.TRANSLATOR_API_KEY) else "stub",
-            },
-            "gemma4": {
-                "configured": bool(self.GEMMA_API_URL and self.GEMMA_API_KEY),
-                "model": self.GEMMA_MODEL_NAME,
-                "mode": "live" if (self.GEMMA_API_URL and self.GEMMA_API_KEY) else "stub",
-            },
-            "embeddings": {
-                "configured": bool(self.EMBEDDING_API_URL and self.EMBEDDING_API_KEY),
-                "model": self.EMBEDDING_MODEL_NAME,
-                "dim": self.EMBEDDING_DIM,
-                "mode": "live" if (self.EMBEDDING_API_URL and self.EMBEDDING_API_KEY) else "deterministic_768_stub",
-            },
-        }
+    @property
+    def llm_configured(self) -> bool:
+        return bool(self.GEMMA_API_URL and self.GEMMA_API_KEY)
+
+    @property
+    def embeddings_configured(self) -> bool:
+        return bool(self.EMBEDDING_API_URL and self.EMBEDDING_API_KEY)
+
+    @property
+    def translator_configured(self) -> bool:
+        return bool(self.TRANSLATOR_API_URL and self.TRANSLATOR_API_KEY)
 
 
 @lru_cache()

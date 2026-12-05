@@ -52,6 +52,10 @@ CONCEPT_CLUSTERS: Dict[str, List[str]] = {
 }
 
 
+class EmbeddingUnavailable(RuntimeError):
+    """The configured embedding API could not produce a vector."""
+
+
 def _normalize(vec: np.ndarray) -> List[float]:
     norm = float(np.linalg.norm(vec))
     if norm == 0.0:
@@ -111,8 +115,21 @@ class EmbeddingAdapter:
 
     def __init__(self) -> None:
         self.settings = get_settings()
+        self.last_error: str = ""
+        self.fallback_count: int = 0
 
-    async def embed_text(self, text: str) -> List[float]:
+    @property
+    def signature(self) -> str:
+        """Which vector space a stored embedding belongs to; vectors of different signatures never mix."""
+        s = self.settings
+        if s.embeddings_configured:
+            return f"{s.EMBEDDING_PROVIDER}:{s.EMBEDDING_MODEL_NAME}:{s.EMBEDDING_DIM}"
+        return f"hashing-lexical:{s.EMBEDDING_DIM}"
+
+    def embed_many(self, texts: List[str]) -> List[List[float]]:
+        return [self.embed_text(t) for t in texts]
+
+    def embed_text(self, text: str) -> List[float]:
         s = self.settings
         if s.EMBEDDING_API_URL and s.EMBEDDING_API_KEY:
             base_url = s.EMBEDDING_API_URL.strip().rstrip("/")
@@ -122,7 +139,7 @@ class EmbeddingAdapter:
                 "https://generativelanguage.googleapis.com",
             }
             try:
-                async with httpx.AsyncClient(timeout=20.0) as client:
+                with httpx.Client(timeout=20.0) as client:
                     if s.EMBEDDING_PROVIDER == "google_ai_studio" or is_bare_google:
                         # Try Google AI Studio native embedContent, OpenAI-compatible embeddings, and aiplatform
                         candidates = []
@@ -168,7 +185,7 @@ class EmbeddingAdapter:
                                     if kind == "openai"
                                     else {}
                                 )
-                                resp = await client.post(url, headers=headers, json=body)
+                                resp = client.post(url, headers=headers, json=body)
                                 if resp.status_code >= 400:
                                     continue
                                 data = resp.json()
@@ -184,7 +201,7 @@ class EmbeddingAdapter:
                         return _deterministic_768_embedding(text, s.EMBEDDING_DIM)
 
                     if s.EMBEDDING_PROVIDER == "huggingface":
-                        resp = await client.post(
+                        resp = client.post(
                             s.EMBEDDING_API_URL,
                             headers={"Authorization": f"Bearer {s.EMBEDDING_API_KEY}"},
                             json={"inputs": text},
@@ -195,7 +212,7 @@ class EmbeddingAdapter:
                         return _pad_or_project_to_dim(values, s.EMBEDDING_DIM)
 
                     # Default: OpenAI-compatible /embeddings
-                    resp = await client.post(
+                    resp = client.post(
                         s.EMBEDDING_API_URL,
                         headers={"Authorization": f"Bearer {s.EMBEDDING_API_KEY}"},
                         json={"model": s.EMBEDDING_MODEL_NAME, "input": text},
@@ -204,9 +221,12 @@ class EmbeddingAdapter:
                     data = resp.json()
                     values = data["data"][0]["embedding"]
                     return _pad_or_project_to_dim(values, s.EMBEDDING_DIM)
-            except Exception:
-                # Graceful fallback so ingestion/search never crashes if endpoint is temporarily unreachable
-                return _deterministic_768_embedding(text, s.EMBEDDING_DIM)
+            except Exception as exc:
+                # Never mix vector spaces silently: the caller sees last_error and the run records it.
+                self.last_error = f"{type(exc).__name__}: {exc}"[:300]
+                raise EmbeddingUnavailable(self.last_error) from exc
+            self.last_error = "no embedding endpoint answered"
+            raise EmbeddingUnavailable(self.last_error)
 
         return _deterministic_768_embedding(text, s.EMBEDDING_DIM)
 
