@@ -1,6 +1,6 @@
 # CLAUDE.md: working on Echo
 
-Echo is the organisational memory of a college incubation hub. The backend is FastAPI (`backend/app`), the frontend is React + Vite (`frontend/`), and it is deployed as a Databricks App with a Vercel front end. See README.md and docs/ARCHITECTURE.md.
+Echo is the organisational memory of a college incubation hub. The backend is FastAPI (`backend/app`), the frontend is React + Vite (`frontend/`), and it is deployed entirely on Vercel (web app on the CDN, the API in the Python function `api/index.py`) with Postgres. See README.md, DEPLOYMENT.md and docs/ARCHITECTURE.md.
 
 ## Commands
 - Tests: `make test` (all must pass before a commit)

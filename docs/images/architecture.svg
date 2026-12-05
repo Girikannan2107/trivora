@@ -20,25 +20,25 @@
   <text x="58" y="166" class="s">no token in JS storage</text>
 
   <!-- Vercel -->
-  <text x="300" y="44" class="zone">VERCEL</text>
+  <text x="300" y="44" class="zone">VERCEL · CDN + FUNCTION</text>
   <rect x="300" y="58" width="330" height="200" rx="12" fill="#fff" stroke="#E2E8F0"/>
   <rect x="318" y="76" width="294" height="70" rx="10" fill="#EEF0FF"/>
-  <text x="334" y="102" class="t">Web app (React · Vite · Tailwind)</text>
+  <text x="334" y="102" class="t">Web app on the CDN (React · Vite)</text>
   <text x="334" y="122" class="s">Ask · Library · Discover · Cemetery ·</text>
   <text x="334" y="138" class="s">Timeline · Review · Admin</text>
   <rect x="318" y="160" width="294" height="84" rx="10" fill="#EEF0FF"/>
-  <text x="334" y="186" class="t">/api proxy  (api/index.py)</text>
-  <text x="334" y="206" class="s">cookie → X-Echo-Session header</text>
-  <text x="334" y="222" class="s">service-principal OAuth token (M2M)</text>
-  <text x="334" y="238" class="s">→ Authorization: Bearer …</text>
+  <text x="334" y="186" class="t">/api/* → Python function</text>
+  <text x="334" y="206" class="s">api/index.py loads the whole API →</text>
+  <text x="334" y="222" class="s">same domain: no CORS, no proxy</text>
+  <text x="334" y="238" class="s">60 s limit · SAMPLE loads in slices</text>
 
   <path d="M240 118 H300" class="l"/>
   <text x="246" y="110" class="lab">HTTPS</text>
 
-  <!-- Databricks -->
-  <text x="690" y="44" class="zone">DATABRICKS</text>
+  <!-- API inside the Vercel function -->
+  <text x="690" y="44" class="zone">INSIDE THE VERCEL FUNCTION</text>
   <rect x="690" y="58" width="470" height="470" rx="12" fill="#111827"/>
-  <text x="712" y="88" class="w">Databricks App · Echo API (FastAPI)</text>
+  <text x="712" y="88" class="w">Echo API (FastAPI · backend/app)</text>
   <text x="712" y="108" class="ws">every read filtered by role + visibility in SQL (app/access.py)</text>
 
   <rect x="712" y="124" width="426" height="118" rx="10" fill="#1F2937"/>
@@ -69,25 +69,25 @@
   <text x="728" y="430" class="ws">sign-in lockout · RBAC · hash-chained audit log · review inbox</text>
 
   <rect x="712" y="452" width="206" height="60" rx="10" fill="#1F2937"/>
-  <text x="728" y="476" class="w">Managed MLflow</text>
-  <text x="728" y="496" class="ws">runs mirrored (/Shared/echo-*)</text>
+  <text x="728" y="476" class="w">Run tracking</text>
+  <text x="728" y="496" class="ws">runs table · optional MLflow</text>
   <rect x="932" y="452" width="206" height="60" rx="10" fill="#1F2937"/>
   <text x="948" y="476" class="w">Evaluation</text>
   <text x="948" y="496" class="ws">answers · recall · leaks</text>
 
   <path d="M630 202 H690" class="l"/>
-  <text x="636" y="194" class="lab">HTTPS</text>
+  <text x="634" y="194" class="lab">runs</text>
 
   <!-- Data -->
   <text x="40" y="330" class="zone">DATA</text>
   <rect x="40" y="344" width="590" height="184" rx="12" fill="#fff" stroke="#E2E8F0"/>
   <rect x="58" y="362" width="270" height="148" rx="10" fill="#E8F6EF"/>
   <text x="74" y="388" class="t">Postgres</text>
-  <text x="74" y="408" class="s">Supabase or Databricks Lakebase</text>
+  <text x="74" y="408" class="s">Supabase or Neon · us-east-1</text>
   <text x="74" y="430" class="s">users · startups · documents · chunks</text>
   <text x="74" y="446" class="s">memories · edges · cemetery · lessons</text>
   <text x="74" y="462" class="s">discoveries · runs · audit · settings</text>
-  <text x="74" y="488" class="s">(SQLite for local and demo)</text>
+  <text x="74" y="488" class="s">(SQLite for local runs)</text>
   <rect x="342" y="362" width="270" height="148" rx="10" fill="#FFF4E5"/>
   <text x="358" y="388" class="t">Optional model APIs</text>
   <text x="358" y="410" class="s">Gemma (OpenAI-compatible chat):</text>

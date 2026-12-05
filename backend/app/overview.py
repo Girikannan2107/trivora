@@ -81,7 +81,7 @@ def engines() -> Dict[str, Any]:
                        "Indic documents keep their original text (no translator configured)."},
         "mlflow": tracking.check_mlflow(),
         "retrieval": {"state": "ready", "detail": "BM25 + vector + graph (PPR), fused with RRF"},
-        "platform": {"databricks_app": s.on_databricks, "vercel": bool(__import__("os").environ.get("VERCEL"))},
+        "platform": {"vercel": bool(__import__("os").environ.get("VERCEL"))},
         "llm_usage": llm.usage_summary(),
     }
 

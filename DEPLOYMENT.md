@@ -1,154 +1,78 @@
-# Deploying Echo
+# Deploying Echo on Vercel
 
-**Target layout:**
-- The API runs as a **Databricks App**.
-- Data lives in **Postgres** (Supabase or Databricks Lakebase).
-- The web app is on **Vercel**, whose `/api/*` function proxies to the Databricks App.
+Echo runs entirely on **Vercel**, with its data in **Postgres** (Supabase or Neon).
 
 ```
-browser ──► Vercel: web app + /api proxy ──(service-principal token + X-Echo-Session)──► Databricks App ──► Postgres
+browser ──► Vercel CDN: web app (frontend/dist)
+        └─► Vercel Python function /api/* (api/index.py = the whole FastAPI app) ──► Postgres
 ```
 
-> **Secrets never go in the repository.**
-> - Databricks: a secret scope.
-> - Vercel: Project → Settings → Environment Variables.
-> - Local runs: a `.env` file (git-ignored, see `.env.example`).
->
+- The web app and the API share one domain, so no CORS and no proxy are needed.
+- The session is an HttpOnly, `Secure` cookie set by the API itself.
+- A Vercel function's disk is temporary, and each function instance has its own. All data therefore lives in Postgres.
+
+> **Secrets never go in the repository.** Put them in Vercel → Project → Settings → Environment Variables. For local runs use a `.env` file (git-ignored, see `.env.example`).
 > If a key was ever pasted into a chat, an issue or a commit, **rotate it** at the provider first.
 
 ---
 
-## 1. Database (Postgres)
+## 1. Create the database (Postgres)
 
 Choose one.
 
-**Supabase (simplest).**
-1. Open Project → **Connect** → *Session pooler* and copy the URI. It looks like this:
-   `postgresql://postgres.<project-ref>:<db-password>@aws-0-<region>.pooler.supabase.com:5432/postgres`
-2. Add `?sslmode=require`.
+**Supabase.**
+1. Create a project in region **East US (N. Virginia), `us-east-1`**. Vercel functions run in `iad1` (Washington, D.C.), right next to it.
+2. Open Project → **Connect** → *Session pooler* and copy the URI:
+   `postgresql://postgres.<project-ref>:<db-password>@aws-0-us-east-1.pooler.supabase.com:5432/postgres`
+3. Add `?sslmode=require` to the end.
+
+**Neon, or Supabase through the Vercel Marketplace.**
+1. Vercel → Project → **Storage** → connect a database.
+2. Vercel sets `POSTGRES_URL` for you. Echo reads it when `DATABASE_URL` is empty, and drops the options Postgres itself rejects (`supa=`, `pgbouncer=` …).
 
 Notes:
 - The Supabase *project URL* and the *anon* / *service-role* keys are **not** needed. Echo talks to Postgres directly.
-- Echo creates its tables on first start.
-- With `AUTO_SEED_DEMO=true`, Echo also loads the SAMPLE dataset into an empty database.
+- Use a **new, empty** database. Echo creates its tables on first start. It refuses to touch a database that already holds other tables with the same names, for example from the older TRIVORA version.
+- Why the region matters: loading the SAMPLE data makes about 2,000 small database calls. That takes about 8 s when the database is next to `iad1`, and about 3 minutes from another continent. Both work (see *First start* below), but every page is faster in the same region.
 
-**Databricks Lakebase.**
-1. Create a database instance.
-2. Use a Postgres role with a **password** (native login).
-3. Use the connection string from the instance's *Connection details*.
+## 2. Create the Vercel project
 
-Lakebase OAuth tokens expire after an hour, so they are not suitable as a static `DATABASE_URL`.
+1. **Add New → Project**, then import the repository. Leave the **root directory** as the repository root and the **framework preset** as *Other*. `vercel.json` sets everything:
+   - `installCommand` / `buildCommand` build `frontend/` into `frontend/dist`, which the CDN serves.
+   - `/api/*` is rewritten to the Python function `api/index.py`, with a 60-second limit.
+   - Any other path falls back to `index.html`, so links like `/ask` work.
+2. Add these **environment variables**, ticking both **Production** and **Preview**:
 
-## 2. The Databricks App (the API)
+   | Name | Value | Required |
+   |---|---|---|
+   | `DATABASE_URL` | the Postgres URI from step 1 (not needed if the integration set `POSTGRES_URL`) | yes |
+   | `SESSION_SECRET` | 32+ random characters: `python -c "import secrets; print(secrets.token_urlsafe(48))"` | yes |
+   | `GEMMA_API_KEY`, `EMBEDDING_API_KEY`, `TRANSLATOR_API_KEY` | model keys | optional |
 
-Prerequisite: the Databricks CLI v0.229 or later, signed in with `databricks auth login --host https://<workspace>`.
+   Older versions of this guide used `ECHO_BACKEND_URL` and `DATABRICKS_*`. Delete them: Echo no longer reads them.
+3. **Deploy.** Then open the Vercel URL and sign in with a demo account. The password is `echo2026`.
 
-### 2a. Secrets
+## 3. First start
 
-```bash
-databricks secrets create-scope echo
-```
+- On the first request, Echo creates its tables and loads the SAMPLE data in **slices of about 40 seconds**, so a Vercel function is never stopped mid-load.
+- Until loading is finished, the API answers *503 "Echo is loading its SAMPLE data…"* with `Retry-After: 3`. The web app waits and retries by itself, so the user only sees the sign-in page appear a little later.
+- Loading picks up where it stopped. A document that a stopped function left half-processed is processed again.
+- When several functions cold-start at once, Postgres locks make sure only one of them creates the tables and only one loads the data. The others answer "loading" in the meantime.
+- Once loading is done, a marker in the database stops it from ever running again.
 
-```bash
-databricks secrets put-secret echo session-secret      # 32+ random characters
-```
+## 4. What the error messages mean
 
-```bash
-databricks secrets put-secret echo database-url        # the Postgres URI from step 1
-```
+| The sign-in page says | Fix |
+|---|---|
+| `DATABASE_URL is not set …` | Add `DATABASE_URL` (step 2) and redeploy. A Vercel function cannot keep SQLite data. |
+| `SESSION_SECRET is not set …` | Add a `SESSION_SECRET` of 32+ characters and redeploy. Without it, sessions could be forged. |
+| `DATABASE_URL points at a database whose tables belong to another application …` | Use a new, empty database. |
+| `Echo could not start (OperationalError) …` | Postgres refused the connection: check the password, the host and `?sslmode=require`. The full error is in Vercel → Deployments → Functions → Logs. |
+| `Echo could not start: … in the environment variable(s) X` | The value of X has the wrong format, for example `AUTO_SEED_DEMO=maybe`. |
 
-Optional:
+Messages name settings only, never their values.
 
-```bash
-databricks secrets put-secret echo gemma-key
-```
-
-```bash
-databricks secrets put-secret echo embedding-key
-```
-
-```bash
-databricks secrets put-secret echo translator-key
-```
-
-### 2b. Create, build and deploy
-
-```bash
-databricks apps create echo
-```
-
-```bash
-make databricks-deploy
-```
-
-`make databricks-deploy` runs `scripts/build_databricks_app.sh deploy echo`, which does three things:
-1. Assembles `build/echo-databricks/`. It contains `backend/app`, the SAMPLE data, the evaluation sets, the built web app, `requirements.txt` and `app.yaml` (from `deploy/databricks/app.yaml`).
-2. Syncs that folder to `/Workspace/Users/<you>/apps/echo`.
-3. Runs `databricks apps deploy` and prints the app URL.
-
-### 2c. Connect the secrets
-
-1. In **Compute → Apps → echo → Edit → App resources**, add one *Secret* resource per key, with exactly these resource keys:
-
-   | Resource key (used by `app.yaml`) | Secret |
-   |---|---|
-   | `echo-session-secret` | `echo / session-secret` |
-   | `echo-database-url` | `echo / database-url` |
-   | `echo-gemma-key` | `echo / gemma-key` (optional) |
-   | `echo-embedding-key` | `echo / embedding-key` (optional) |
-   | `echo-translator-key` | `echo / translator-key` (optional) |
-
-2. Only the first two are required. The optional engines are **commented out** in `deploy/databricks/app.yaml`; after adding one of their resources, uncomment its lines. (A `valueFrom` naming a resource the app does not have makes the deployment fail.)
-3. Redeploy (`make databricks-deploy`).
-
-### 2d. Check the app
-
-1. Open the app URL. Databricks asks you to sign in to the workspace.
-2. The built web app is bundled too (`ECHO_BUNDLE_UI=true`, the default), so you can sign in to Echo straight away with a demo account.
-3. In **Admin → Engines**, check that the database says *connected* and *persistent*, and that MLflow says *databricks*.
-
-Start-up:
-- On start, Echo creates its tables and loads the SAMPLE data **in the background**. `GET /api/health` answers at once and shows `"ready": false` until loading is done.
-- Until then, API calls wait up to 20 seconds, then return *503 "still loading"*. Without model keys loading takes a few seconds; with Gemma configured it makes a model call per chunk and can take several minutes.
-- If `DATABASE_URL` is wrong, API calls return *503 "could not start"*, and the full error is in the app's **Logs** tab.
-- In production Echo refuses to start without a `SESSION_SECRET` of at least 32 characters, so sessions can't be forged.
-
-What runs where:
-- **Port.** The app listens on `DATABRICKS_APP_PORT` (`backend/run_app.py`).
-- **MLflow.** Runs are mirrored to the workspace's managed MLflow under `/Shared/echo-*`, using the app's own service principal (`DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET`, which Databricks injects). Mirroring happens in a background worker, so a slow MLflow never delays a user; after a failure it pauses for 5 minutes. Each run's mirror status is shown in **Admin → Flow Track**.
-- **Postgres poolers.** Server-side prepared statements are turned off, so Supabase's pooled ports (session 5432 or transaction 6543) both work.
-
-## 3. A service principal for Vercel
-
-Vercel calls the app server-to-server, so it needs its own identity.
-
-1. In **Settings → Identity and access → Service principals**, add one, for example `echo-vercel`.
-2. Generate an **OAuth secret**. Copy the *client ID* and the *secret*.
-3. In **Compute → Apps → echo → Permissions**, give `echo-vercel` **CAN USE**.
-
-## 4. The web app on Vercel
-
-1. **Add New → Project**, then import this repository. Leave the root directory as the repository root: `vercel.json` sets the build.
-2. Add these environment variables (Production):
-
-   | Name | Value |
-   |---|---|
-   | `ECHO_BACKEND_URL` | the app URL, e.g. `https://echo-1234567890123456.aws.databricksapps.com` |
-   | `DATABRICKS_HOST` | `https://<workspace>.cloud.databricks.com` (or `.azuredatabricks.net`) |
-   | `DATABRICKS_CLIENT_ID` | the service principal's client ID |
-   | `DATABRICKS_CLIENT_SECRET` | the service principal's OAuth secret |
-
-3. Deploy, open the Vercel URL, and sign in.
-
-How the proxy works (`api/index.py`):
-- **Databricks token.** It exchanges the client ID and secret at `https://<workspace>/oidc/v1/token` for a short-lived token, caches it, and sends it as `Authorization: Bearer …`.
-- **User session.** It copies the user's `echo_session` cookie, which is HttpOnly and set on the Vercel domain by the proxy itself, into the `X-Echo-Session` header.
-
-### All-in-one on Vercel (demo only)
-
-If `ECHO_BACKEND_URL` is **not** set, the Vercel function runs the whole API itself.
-- Set `SESSION_SECRET` and `DATABASE_URL` (Postgres) in Vercel.
-- Without `DATABASE_URL`, data lives in `/tmp` and resets on every cold start. The sign-in page warns about this.
+**A quick throw-away demo without Postgres:** set `ALLOW_EPHEMERAL_DB=true`. Echo then uses SQLite in `/tmp`. Each function instance has its own copy, which resets on every cold start, so sign-ins and uploads come and go. The sign-in page warns about this. Do not use it for anything real.
 
 ## 5. After deploying
 
@@ -156,17 +80,26 @@ If `ECHO_BACKEND_URL` is **not** set, the Vercel function runs the whole API its
 2. **Remove the sample data.** It is labelled SAMPLE throughout. To start empty, use a fresh database with `AUTO_SEED_DEMO=false`.
 3. **Run an evaluation** in **Admin → Evaluation**. It runs against the *current* database and its questions expect the SAMPLE documents. Run it while the SAMPLE set is loaded; once you replace the sample data, use `make eval`, which builds its own fresh SAMPLE database.
 4. **After adding an embedding key**, use **Admin → Engines → Re-embed all chunks**. Vectors from different encoders are never mixed: until re-embedding finishes, Echo uses keyword + graph retrieval only.
+5. **With model keys**, ingesting makes a model call per chunk. Keep uploads small, because each request must finish within Vercel's 60-second limit.
+
+## Build log hygiene
+
+`vercel.json` unsets `npm_config_cache_dir`, an environment variable Vercel sets that npm 11+ warns about. `frontend/package.json` approves esbuild's install script in `allowScripts`. `backend/tests/test_deploy_config.py` fails if either guard is removed, or if a new dependency with an install script is not approved.
 
 ## Verified, and not yet verified
 
-**Verified locally:**
-- The Databricks bundle (`build/echo-databricks`) starts with `DATABRICKS_APP_PORT` and the `app.yaml` settings on **Python 3.11** with the pinned `requirements.txt`, against **PostgreSQL 16**, and serves the API and the web app. A smoke test of 25 endpoints (sign-in, Ask, search, F1–F5, upload, delete, admin) passed.
-- Background start-up was checked with a fake model server that answers in 1.5 s: health answers at once, API calls return 503 after 20 s while loading, then everything works.
-- The full test suite (36 tests) passes on SQLite, on PostgreSQL 16 (`ECHO_TEST_DATABASE_URL=...`), and on Python 3.11.
-- The Vercel proxy (`api/index.py` in proxy mode, pointed at a local API) handles sign-in, cookie, ask and sign-out end-to-end.
-- The evaluation runs on a fresh SAMPLE database.
+**Verified in this repository's container:**
+- `api/index.py` was loaded the way Vercel loads it, with `VERCEL=1` and `VERCEL_ENV=production`, against **PostgreSQL 16**. Three functions started at the same moment against an empty database:
+  - the tables were created once;
+  - the 29 SAMPLE documents were loaded once (29 rows, 29 distinct, all *Ready*);
+  - the other functions answered 503 with `Retry-After: 3` until loading was done;
+  - then sign-in (with a `Secure` cookie) and Ask Echo worked in all three.
 
-**Not verified** (no workspace credentials were available while building):
-- A real Databricks workspace.
-- Whether the Databricks Apps front proxy forwards the custom `X-Echo-Session` header. It is a plain custom header, and Databricks documents only that it *adds* `X-Forwarded-*` headers. If it is stripped, sign-in will succeed but the next request will return 401, and Admin → Engines will not load. Report this and the proxy can fall back to sending the session in a query parameter.
-- Live Gemma, Gemini-embedding and Sarvam calls. The code paths are covered by stubbed tests only.
+  This was repeated 3 times. Before the table-creation lock was added, the same test failed with a duplicate-type error.
+- Loading one document per slice resumes correctly, without duplicates, and finishes a document left half-processed (`backend/tests/test_vercel.py`).
+- Without `DATABASE_URL`, or without `SESSION_SECRET`, the function answers 503 naming the missing setting.
+- The full test suite (50 tests) passes on SQLite and on PostgreSQL 16. The regression check is unchanged. The evaluation still reports 0 leaks (774 + 204 checks).
+
+**Not verified:**
+- A real Vercel deployment from this container (no Vercel credentials were used), and real Supabase or Neon latency.
+- Live Gemma, Gemini-embedding and Sarvam calls. These code paths are covered by stubbed tests only.

@@ -193,46 +193,15 @@ def mlflow_configured() -> bool:
     return bool(s.MLFLOW_TRACKING_URI) and enabled
 
 
-_dbx_token: Dict[str, Any] = {"value": "", "expires": 0.0}
-
-
-def databricks_token() -> str:
-    """OAuth machine-to-machine token for the app's service principal (DATABRICKS_CLIENT_ID/SECRET)."""
-    import os
-
-    if _dbx_token["value"] and _dbx_token["expires"] > time.time() + 60:
-        return _dbx_token["value"]
-    host = os.environ.get("DATABRICKS_HOST", "").rstrip("/")
-    if host and not host.startswith("http"):
-        host = "https://" + host
-    cid, secret = os.environ.get("DATABRICKS_CLIENT_ID", ""), os.environ.get("DATABRICKS_CLIENT_SECRET", "")
-    if not (host and cid and secret):
-        return os.environ.get("DATABRICKS_TOKEN", "")
-    r = httpx.post(f"{host}/oidc/v1/token", auth=(cid, secret),
-                   data={"grant_type": "client_credentials", "scope": "all-apis"}, timeout=8.0)
-    r.raise_for_status()
-    body = r.json()
-    _dbx_token.update(value=body["access_token"], expires=time.time() + int(body.get("expires_in", 3600)))
-    return _dbx_token["value"]
-
-
 def _tracking_base() -> str:
-    import os
-
-    uri = get_settings().MLFLOW_TRACKING_URI
-    if uri == "databricks":
-        host = os.environ.get("DATABRICKS_HOST", "").rstrip("/")
-        return host if host.startswith("http") else "https://" + host
-    return uri
+    return get_settings().MLFLOW_TRACKING_URI.rstrip("/")
 
 
 def _mlflow_client() -> httpx.Client:
     s = get_settings()
     headers = {"Content-Type": "application/json"}
     auth = None
-    if s.MLFLOW_TRACKING_URI == "databricks":
-        headers["Authorization"] = f"Bearer {databricks_token()}"
-    elif s.MLFLOW_TRACKING_TOKEN:
+    if s.MLFLOW_TRACKING_TOKEN:
         headers["Authorization"] = f"Bearer {s.MLFLOW_TRACKING_TOKEN}"
     elif s.MLFLOW_TRACKING_USERNAME:
         auth = (s.MLFLOW_TRACKING_USERNAME, s.MLFLOW_TRACKING_PASSWORD)
@@ -245,8 +214,6 @@ _experiment_ids: Dict[str, str] = {}
 def _experiment_id(client: httpx.Client, name: str) -> str:
     s = get_settings()
     full = f"{s.MLFLOW_EXPERIMENT_PREFIX}-{name}"
-    if s.MLFLOW_TRACKING_URI == "databricks" and not full.startswith("/"):
-        full = f"/Shared/{full}"  # Databricks experiments live in the workspace tree
     if full in _experiment_ids:
         return _experiment_ids[full]
     r = client.get("/experiments/get-by-name", params={"experiment_name": full})

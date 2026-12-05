@@ -1,7 +1,7 @@
 # Disclosures
 
 ## AI assistance
-Echo's code, sample data and documentation were written with an AI coding assistant (Claude Code), directed and reviewed by the project owner. Every claim in the docs about behaviour was checked by running the tests, the evaluation or the app; where something was not run (live model APIs, a real Databricks workspace), the docs say so.
+Echo's code, sample data and documentation were written with an AI coding assistant (Claude Code), directed and reviewed by the project owner. Every claim in the docs about behaviour was checked by running the tests, the evaluation or the app; where something was not run (live model APIs, a real Vercel deployment), the docs say so.
 
 ## Third-party ideas
 * **HippoRAG** (MIT): Echo's graph retriever follows its idea of a phrase graph walked with Personalized PageRank. It is re-implemented in `backend/app/retrieval.py`; no code was copied.

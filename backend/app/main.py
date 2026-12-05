@@ -1,12 +1,11 @@
 """Echo API — organisational memory for a college incubation hub.
 
-Served by uvicorn (local, Docker), as a Databricks App (``backend/app.yaml``) or by Vercel's Python
-runtime (``api/index.py``). Every knowledge read goes through :mod:`app.access`, so the caller's
+Served by Vercel's Python runtime (``api/index.py``) in production, and by uvicorn locally or in
+Docker. Every knowledge read goes through :mod:`app.access`, so the caller's
 visibility scope is applied in SQL before retrieval, discovery, graph expansion or any LLM call.
 
-Sessions travel in an HttpOnly ``echo_session`` cookie; a proxy (the Vercel front end in front of a
-Databricks App, whose ``Authorization`` header carries the platform token) forwards the same token
-in ``X-Echo-Session``.
+Sessions travel in an HttpOnly ``echo_session`` cookie (or, for scripts and tests, in the
+``X-Echo-Session`` header).
 """
 
 from __future__ import annotations
@@ -43,47 +42,73 @@ _ready = threading.Event()
 _ready_lock = threading.Lock()
 
 
-def ensure_ready() -> None:
-    """Create tables and load the SAMPLE dataset once per process (serverless cold starts included)."""
+class StartupConfigError(RuntimeError):
+    """A setting the operator must fix. The message names settings only, never values."""
+
+
+def ensure_ready(budget_s: float = 40.0) -> None:
+    """Create tables and load the SAMPLE dataset once per process (serverless cold starts included).
+    Loading runs in slices of ``budget_s`` seconds and raises SeedInProgress until it is complete."""
     if _ready.is_set():
         return
     with _ready_lock:
         if _ready.is_set():
             return
-        if settings.APP_ENV == "production" and len(settings.SESSION_SECRET or settings.JWT_SECRET or "") < 32:
+        if settings.is_production and len(settings.SESSION_SECRET or settings.JWT_SECRET or "") < 32:
             # without it, sessions would be signed with a public default and could be forged
-            raise RuntimeError("SESSION_SECRET must be set to a random value of at least 32 characters in production.")
+            raise StartupConfigError("SESSION_SECRET is not set. Add a random value of at least 32 characters "
+                                     "in Vercel → Settings → Environment Variables, then redeploy.")
+        if settings.on_vercel and settings.database_url.startswith("sqlite") and not settings.ALLOW_EPHEMERAL_DB:
+            raise StartupConfigError("DATABASE_URL is not set. On Vercel each function has its own temporary disk, "
+                                     "so Echo needs a Postgres database (Supabase or Neon): add DATABASE_URL in "
+                                     "Vercel → Settings → Environment Variables, then redeploy.")
         db.get_engine()
         if settings.AUTO_SEED_DEMO:
-            from .seed import seed_if_empty
+            from .seed import SeedInProgress, seed_step
 
             try:
-                seed_if_empty()
+                done = seed_step(budget_s)
             except Exception as exc:  # keep the API up; the admin console shows the error
                 log("ERROR", "seed", f"{type(exc).__name__}: {exc}"[:500])
+                done = True
+            if not done:
+                raise SeedInProgress("Echo is loading its SAMPLE data for the first time.")
         _ready.set()
 
 
-# Long-running servers (the Databricks App, Docker) start loading the SAMPLE data in the background
-# as soon as the process starts (run_app.py sets ECHO_BACKGROUND_SEED). With model keys configured,
-# seeding makes many model calls, so it must not run inside a request that a proxy would time out.
+# Long-running servers (Docker, `make dev-api`) start loading the SAMPLE data in the background as soon
+# as the process starts (run_app.py sets ECHO_BACKGROUND_SEED), instead of inside the first request.
 _BACKGROUND_SEED = os.environ.get("ECHO_BACKGROUND_SEED", "").lower() in ("1", "true", "yes")
 READY_WAIT_SECONDS = 20.0
 _start_error: Dict[str, str] = {}
+LOADING_DETAIL = "Echo is loading its SAMPLE data for the first time. This page retries by itself in a few seconds."
+
+
+def _safe_message(exc: BaseException) -> str:
+    if isinstance(exc, (db.SchemaMismatch, StartupConfigError)):
+        return str(exc)  # names settings, tables and columns only, never credentials
+    return f"Echo could not start ({type(exc).__name__}). Check DATABASE_URL and the server logs."
 
 
 def _background_ready() -> None:
-    try:
-        ensure_ready()
-    except Exception as exc:  # e.g. DATABASE_URL unreachable: say so instead of "still loading" forever
-        import sys
-        import traceback
+    import sys
+    import time as _time
+    import traceback
 
-        _start_error["detail"] = type(exc).__name__
-        if isinstance(exc, db.SchemaMismatch):
-            _start_error["message"] = str(exc)  # names tables and columns only, never credentials
-        print("Echo start-up failed (database or seed):", file=sys.stderr)  # shown in the Databricks app logs
-        traceback.print_exc()
+    from .seed import SeedInProgress
+
+    while True:
+        try:
+            ensure_ready(budget_s=1e9)
+            return
+        except SeedInProgress:
+            _time.sleep(2)  # another process holds the loading lock
+        except Exception as exc:  # e.g. DATABASE_URL unreachable: say so instead of "still loading" forever
+            _start_error["detail"] = type(exc).__name__
+            _start_error["message"] = _safe_message(exc)
+            print("Echo start-up failed (database or seed):", file=sys.stderr)  # shown in the server logs
+            traceback.print_exc()
+            return
 
 
 @app.on_event("startup")
@@ -99,22 +124,23 @@ async def _init_and_headers(request: Request, call_next):
 
         if _BACKGROUND_SEED:
             if _start_error and not _ready.is_set():
-                return JSONResponse({"detail": _start_error.get("message") or (
-                    "Echo could not start (" + _start_error["detail"] + "). "
-                    "Check SESSION_SECRET, DATABASE_URL and the app logs.")}, status_code=503)
+                return JSONResponse({"detail": _start_error["message"]}, status_code=503)
             if not await run_in_threadpool(_ready.wait, READY_WAIT_SECONDS):
-                return JSONResponse({"detail": "Echo is still loading its SAMPLE data. Please try again in a minute."},
-                                    status_code=503, headers={"Retry-After": "30", "Cache-Control": "no-store"})
+                return JSONResponse({"detail": LOADING_DETAIL}, status_code=503,
+                                    headers={"Retry-After": "5", "Cache-Control": "no-store"})
         else:
+            from .seed import SeedInProgress
+
             try:
                 await run_in_threadpool(ensure_ready)
+            except SeedInProgress:
+                return JSONResponse({"detail": LOADING_DETAIL}, status_code=503,
+                                    headers={"Retry-After": "3", "Cache-Control": "no-store"})
             except Exception as exc:  # noqa: BLE001 — answer clearly instead of a bare 500
                 import traceback
 
                 traceback.print_exc()
-                detail = str(exc) if isinstance(exc, db.SchemaMismatch) else (
-                    f"Echo could not start ({type(exc).__name__}). Check SESSION_SECRET, DATABASE_URL and the logs.")
-                return JSONResponse({"detail": detail}, status_code=503, headers={"Cache-Control": "no-store"})
+                return JSONResponse({"detail": _safe_message(exc)}, status_code=503, headers={"Cache-Control": "no-store"})
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -256,7 +282,7 @@ def meta() -> Dict[str, Any]:
 
 def _set_session(response: Response, token: str) -> None:
     response.set_cookie(SESSION_COOKIE, token, max_age=settings.TOKEN_HOURS * 3600, httponly=True,
-                        secure=settings.COOKIE_SECURE or settings.APP_ENV == "production", samesite="lax", path="/")
+                        secure=settings.COOKIE_SECURE or settings.is_production or settings.on_vercel, samesite="lax", path="/")
 
 
 @app.post("/api/auth/login")
@@ -820,7 +846,7 @@ def admin_export(user=Admin) -> Response:
                     headers={"Content-Disposition": 'attachment; filename="echo-export.json"'})
 
 
-# ---- optional: serve the built front end (Docker / all-in-one Databricks App) --------------
+# ---- optional: serve the built front end (Docker / local; on Vercel the CDN serves it) --------------
 
 STATIC_DIR = Path(os.environ.get("ECHO_STATIC_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 

@@ -444,10 +444,10 @@ class SchemaMismatch(RuntimeError):
     older TRIVORA version). Echo never alters or drops existing tables; it stops with this message."""
 
 
-def schema_problems(engine: Engine) -> List[str]:
+def schema_problems(engine) -> List[str]:
     from sqlalchemy import inspect
 
-    insp = inspect(engine)
+    insp = inspect(engine)  # an Engine or a Connection
     problems = []
     for t in metadata.sorted_tables:
         if insp.has_table(t.name):
@@ -458,14 +458,24 @@ def schema_problems(engine: Engine) -> List[str]:
     return problems
 
 
+_SCHEMA_LOCK_ID = 724519030
+
+
 def _create_checked(engine: Engine) -> None:
-    problems = schema_problems(engine)  # checked before creating anything: a foreign database is left as it was
-    if problems:
-        raise SchemaMismatch(
-            "DATABASE_URL points at a database whose tables belong to another application or to the older "
-            "TRIVORA version: " + "; ".join(problems[:6]) + ". Echo does not change existing tables. "
-            "Use a new, empty database (or a new Supabase project) for Echo.")
-    metadata.create_all(engine)
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            # Several serverless functions can cold-start at once; without this lock two of them run
+            # CREATE TABLE together and one fails. Released when the transaction ends.
+            from sqlalchemy import text as _text
+
+            conn.execute(_text("select pg_advisory_xact_lock(:k)"), {"k": _SCHEMA_LOCK_ID})
+        problems = schema_problems(conn)  # checked before creating anything: a foreign database is left as it was
+        if problems:
+            raise SchemaMismatch(
+                "DATABASE_URL points at a database whose tables belong to another application or to the older "
+                "TRIVORA version: " + "; ".join(problems[:6]) + ". Echo does not change existing tables. "
+                "Use a new, empty database (or a new Supabase project) for Echo.")
+        metadata.create_all(conn)
 
 
 def _engine_kwargs(url: str) -> Dict[str, Any]:
@@ -508,8 +518,6 @@ def backend_label() -> str:
         return "SQLite · " + url.split("///", 1)[-1]
     if "supabase" in url:
         return "PostgreSQL · Supabase"
-    if "database.cloud.databricks" in url or "lakebase" in url:
-        return "PostgreSQL · Databricks Lakebase"
     if "neon" in url:
         return "PostgreSQL · Neon"
     return "PostgreSQL"

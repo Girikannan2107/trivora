@@ -42,7 +42,7 @@ SETTING_HELP: Dict[str, str] = {
     "discovery_candidates": "Discovery · candidates judged per new item",
     "llm_enabled": "Use Gemma for extraction, judging and answers when configured",
     "translator_enabled": "Use the live Indic translator when configured",
-    "mlflow_mirror_enabled": "Mirror runs to MLflow (Databricks managed MLflow or a tracking server) when configured",
+    "mlflow_mirror_enabled": "Mirror runs to an MLflow tracking server when configured",
 }
 
 

@@ -56,11 +56,11 @@ Echo reads those documents and keeps:
 
 ## Architecture
 
-<p align="center"><img src="docs/images/architecture.svg" width="960" alt="Echo architecture: browser to Vercel web app and proxy, to the Databricks App API, to Postgres and optional model APIs" /></p>
+<p align="center"><img src="docs/images/architecture.svg" width="960" alt="Echo architecture: browser to the Vercel CDN and the Vercel Python function running the API, to Postgres and optional model APIs" /></p>
 
-* **Front end on Vercel**: React + Vite + Tailwind. Its `/api/*` function (`api/index.py`) is a thin proxy. It signs in to Databricks as a service principal (OAuth M2M) and forwards the user's Echo session from an HttpOnly cookie as `X-Echo-Session`. The browser never holds a Databricks credential.
-* **Back end as a Databricks App**: FastAPI (`backend/app`). Runs are mirrored to the workspace's managed MLflow.
-* **Data in Postgres**: Supabase or Databricks Lakebase. SQLite is used for local runs and quick demos.
+* **Everything on Vercel**: the React + Vite + Tailwind web app is served by Vercel's CDN, and every `/api/*` request runs the FastAPI app (`backend/app`) inside one Python function (`api/index.py`). Same domain, so no CORS and no proxy; the session is an HttpOnly, `Secure` cookie.
+* **Data in Postgres**: Supabase or Neon, in `us-east-1` next to Vercel's `iad1`. The SAMPLE data loads in resumable slices with database locks, so it fits within Vercel's function time limit even when several functions cold-start at once. SQLite is used for local runs.
+* **Run tracking**: every pipeline, query and evaluation is a run in Echo's own database (Admin → Flow Track), optionally mirrored to an MLflow server.
 * **Models are optional**: Gemma for extraction, judging and answers, Gemini embeddings, Sarvam translation for Indian languages. Each model reply is validated, and each feature has a heuristic fallback, so the whole product runs, and is evaluated, with no keys at all.
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For how F1–F5 were added without changing the existing features, step by step, see [docs/FEATURES_F1_F5.md](docs/FEATURES_F1_F5.md).
@@ -116,20 +116,16 @@ Other ways to run Echo:
 * Tests: `make test`.
 * Full evaluation: `make eval`.
 
-## Deploy: back end on Databricks, front end on Vercel
+## Deploy on Vercel
 
-The short version is below. The full steps, with every setting, are in [DEPLOYMENT.md](DEPLOYMENT.md).
+The short version is below. The full steps, the error messages and what was verified are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-1. **Database.** Create a Supabase project, or a Lakebase instance, and copy its Postgres connection string.
-2. **Databricks App.**
-   * Put the secrets in a secret scope.
-   * Run `make databricks-deploy` (Databricks CLI signed in). This uploads `build/echo-databricks` with `deploy/databricks/app.yaml`.
-   * Add the secrets as app resources.
-3. **Service principal.** Create one with an OAuth secret, and give it **CAN USE** on the app.
-4. **Vercel.**
-   * Import the repository.
-   * Set `ECHO_BACKEND_URL` (the app URL), `DATABRICKS_HOST`, `DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET`.
-   * Deploy. `vercel.json` already builds the front end and routes `/api/*` to the proxy.
+1. **Database.** Create a Supabase project in `us-east-1` and copy its *Session pooler* connection string, adding `?sslmode=require`. (Or connect Neon or Supabase under Vercel → Storage, which sets `POSTGRES_URL`.)
+2. **Vercel.** Import the repository and keep the root directory as the repository root.
+3. **Environment variables** (Production and Preview):
+   * `DATABASE_URL`: the connection string.
+   * `SESSION_SECRET`: 32+ random characters.
+4. **Deploy.** `vercel.json` builds the web app and routes `/api/*` to the API function. The first visit loads the SAMPLE data, and the sign-in page waits for it by itself.
 
 ## Evaluation (SAMPLE data, no model keys)
 
@@ -157,9 +153,8 @@ backend/app/        FastAPI app: access (visibility), pipeline, retrieval, ask, 
                     discovery, cemetery, review, governance, tracking, evaluate, seed
 backend/tests/      API, permission and LLM-path tests (pytest)
 frontend/           React web app (Vite, Tailwind, lucide icons)
-api/index.py        Vercel function: Databricks proxy, or the whole API (all-in-one mode)
-deploy/databricks/  app.yaml for the Databricks App
-scripts/            build_databricks_app.sh
+api/index.py        Vercel Python function: runs the whole API
+scripts/            manual_edge_cases.py (the hand-run test behind docs/SAMPLE_REPORT.md)
 data/sample/        SAMPLE dataset: 31 documents, 5 startups, users, expected results
 eval/               evaluation questions and discovery cases
 docs/               architecture, decisions, progress, evaluation report, images

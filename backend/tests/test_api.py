@@ -28,8 +28,8 @@ def test_login_cookie_header_and_guards(client):
     client.cookies.clear()
     token = r.json()["token"]
     assert client.get("/api/auth/me", headers={"X-Echo-Session": token}).status_code == 200  # proxy header
-    # Databricks puts its own token in Authorization; Echo must still read X-Echo-Session
-    h = {"X-Echo-Session": token, "Authorization": "Bearer databricks-platform-token"}
+    # another Authorization header (e.g. from a platform) must not hide X-Echo-Session
+    h = {"X-Echo-Session": token, "Authorization": "Bearer some-platform-token"}
     assert client.get("/api/auth/me", headers=h).json()["role"] == "founder"
 
 

@@ -1,4 +1,4 @@
-.PHONY: install dev-api dev-web test eval build databricks databricks-deploy docker
+.PHONY: install dev-api dev-web test eval build docker
 
 install:            ## install backend and frontend dependencies
 	pip install -r backend/requirements.txt pytest
@@ -18,12 +18,6 @@ eval:               ## full evaluation on a fresh SAMPLE database → docs/EVALU
 
 build:              ## production web build
 	cd frontend && npm run build
-
-databricks:         ## assemble build/echo-databricks (the Databricks App source)
-	scripts/build_databricks_app.sh
-
-databricks-deploy:  ## build, sync and deploy the Databricks App named "echo"
-	scripts/build_databricks_app.sh deploy echo
 
 docker:             ## all-in-one with Postgres on http://localhost:8000
 	docker compose up --build
