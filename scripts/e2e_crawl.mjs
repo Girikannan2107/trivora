@@ -208,7 +208,8 @@ async function adminChecks(browser) {
   ok("experiments: two runs compared", (await page.locator("[role=dialog]").innerText()).includes("chunks"));
   await page.keyboard.press("Escape");
   await activeTab(page).locator("button", { hasText: "Test connection" }).click();
-  await activeTab(page).locator("text=Runs recorded in Echo's database").last().waitFor();
+  // local-only answers "Runs recorded in Echo's database"; with MLFLOW_TRACKING_URI set, the server answers
+  await activeTab(page).locator("text=/Runs recorded in Echo's database|MLflow at .* answered/").last().waitFor();
   ok("experiments: mirror connection test answers", true);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-experiments.png` });
   await page.goto(BASE + "/admin/runs");

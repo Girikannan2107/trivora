@@ -83,9 +83,24 @@ def engines() -> Dict[str, Any]:
                        "Indic documents keep their original text (no translator configured)."},
         "mlflow": tracking.check_mlflow(),
         "retrieval": {"state": "ready", "detail": "BM25 + vector + graph (PPR), fused with RRF"},
+        "rules": _rules_state(),
         "platform": {"vercel": bool(__import__("os").environ.get("VERCEL"))},
         "llm_usage": llm.usage_summary(),
     }
+
+
+def _rules_state() -> Dict[str, Any]:
+    """R1–R6 and what they did on the most recent ingestion that ran them (read from the run record)."""
+    from . import rules
+
+    last = None
+    for r in tracking.list_runs("ingestion", 20):
+        step = next((st for st in (r.get("steps") or []) if st.get("name") == "rules"), None)
+        if step:
+            last = {"run": r["name"], "at": r["started_at"], "status": step["status"], "detail": step["detail"]}
+            break
+    return {"state": "ready", "detail": (f"Last run: {last['detail']}" if last else "No ingestion has run the rules yet."),
+            "rules": rules.policy()["rules"], "last": last}
 
 
 def data_overview() -> Dict[str, Any]:

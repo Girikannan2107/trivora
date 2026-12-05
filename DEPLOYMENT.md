@@ -130,7 +130,7 @@ With the database in the same region, the same pages take tens of milliseconds.
   This was repeated 3 times. Before the table-creation lock was added, the same test failed with a duplicate-type error.
 - Loading one document per slice resumes correctly, without duplicates, and finishes a document left half-processed (`backend/tests/test_vercel.py`).
 - Without `DATABASE_URL`, or without `SESSION_SECRET`, the function answers 503 naming the missing setting.
-- The full test suite (100 tests) passes on SQLite and on PostgreSQL 16. The regression check is unchanged. The evaluation still reports 0 leaks (774 + 204 checks).
+- The full test suite (121 tests) passes on SQLite and on PostgreSQL 16. The regression check is unchanged. The evaluation still reports 0 leaks (774 + 204 checks).
 - The browser test `scripts/e2e_crawl.mjs` (94 checks) opens every tab as a founder, a mentor, a manager and an admin, and checks kept tab state and scroll, the hideable sidebar, the language cookie, the cached sign-in on reload, sync between browser tabs, chat fork and rewind, the wiki, FAQ, task queue, an upload with a named language and the Experiments page.
 - An existing database from an earlier Echo version gains the three new tables (`wiki_notes`, `faqs`, `conversation_forks`) on start; no existing table is changed.
 

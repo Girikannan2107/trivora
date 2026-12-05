@@ -502,6 +502,27 @@ def schema_problems(engine) -> List[str]:
 _SCHEMA_LOCK_ID = 724519030
 
 
+# Indexes added after the first release. CREATE INDEX IF NOT EXISTS works on SQLite and Postgres and
+# never changes a table's columns. create_all only builds indexes for tables it creates, so these are
+# also created on databases made before them.
+EXTRA_INDEXES = (
+    ("ix_proposals_lookup", "proposals", "kind, source_id, target_id"),
+    ("ix_proposals_state", "proposals", "state"),
+    ("ix_proposals_target", "proposals", "target_id"),
+    ("ix_edges_proposal", "edges", "proposal_id"),
+    ("ix_memories_chunk", "memories", "chunk_id"),
+    ("ix_memories_status", "memories", "status"),
+    ("ix_runs_experiment", "runs", "experiment, started_at"),
+)
+
+
+def _create_extra_indexes(conn) -> None:
+    from sqlalchemy import text as _text
+
+    for name, table, cols in EXTRA_INDEXES:
+        conn.execute(_text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({cols})"))
+
+
 def _pg_schema_complete(engine: Engine) -> bool:
     """One query for every column of every table (instead of ~2 per table through the inspector):
     True when all of Echo's tables already exist with all their columns, the usual case on a warm
@@ -513,7 +534,9 @@ def _pg_schema_complete(engine: Engine) -> bool:
         for t, c in conn.execute(_text("select table_name, column_name from information_schema.columns "
                                        "where table_schema = current_schema()")):
             have.setdefault(t, set()).add(c)
-    return all(t.name in have and {c.name for c in t.columns} <= have[t.name] for t in metadata.sorted_tables)
+        idx = {r[0] for r in conn.execute(_text("select indexname from pg_indexes where schemaname = current_schema()"))}
+    return (all(t.name in have and {c.name for c in t.columns} <= have[t.name] for t in metadata.sorted_tables)
+            and all(name in idx for name, _, _ in EXTRA_INDEXES))
 
 
 def _create_checked(engine: Engine) -> None:
@@ -533,6 +556,7 @@ def _create_checked(engine: Engine) -> None:
                 "TRIVORA version: " + "; ".join(problems[:6]) + ". Echo does not change existing tables. "
                 "Use a new, empty database (or a new Supabase project) for Echo.")
         metadata.create_all(conn)
+        _create_extra_indexes(conn)
 
 
 def _engine_kwargs(url: str) -> Dict[str, Any]:

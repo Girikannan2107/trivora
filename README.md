@@ -85,7 +85,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For how F1–F5 were 
 ### How a document becomes memory
 
 ```
-upload ─► parse ─► translate ─► chunk ─► embed ─► extract units ─► verify ─► link ─► cemetery ─► discover
+upload ─► validate ─► parse ─► translate ─► chunk ─► extract units ─► rules R1–R6 ─► embed ─► index ─► link ─► cemetery ─► discover
           pdf docx    Tamil/Hindi   by section  Gemini or   decision, problem,   low-confidence  supersedes /    stopped ideas   same mechanism in
           pptx eml    → English     with page   local hash  fix, change, stop,   units go to     contradicts     merged across   another startup's
           csv txt md  (original     numbers                 lesson, fact, idea   the Review      older memory    documents       history → notify

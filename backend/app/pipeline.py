@@ -3,15 +3,21 @@
 Stages (each a step of one tracked ``ingestion`` run; the document's ``stage`` column shows
 Queued → Processing → Ready, or Failed with the error, and a failed document can be reprocessed):
 
-1. validate   — file type, size, duplicate (same bytes already uploaded and visible to the uploader)
-2. parse      — PDF / DOCX / PPTX / MD / TXT / EML / CSV / VTT
-3. translate  — Indic languages to English (original kept)
+1. validate   — file type, size, empty file, duplicate bytes, upload rights, R2 document date
+2. parse      — PDF / DOCX / PPTX / MD / TXT / EML / CSV / VTT (images are refused: no OCR engine)
+3. translate  — the 22 scheduled Indian languages to English (original kept)
 4. chunk      — by template (meeting, email, report, table, presentation, general)
 5. extract    — decisions, issues, solutions, lessons, stops, changes, facts, ideas (LLM or heuristic)
-6. embed      — chunk vectors (Gemini embeddings, or the local hashing encoder)
-7. link       — supersede / contradiction proposals against older units of the same startup
-8. cemetery   — a stopped project becomes a proposed cemetery record
-9. discover   — Forgotten Knowledge Discovery for issues and ideas
+6. rules      — R1–R4 on the extracted units (see :mod:`app.rules`)
+7. embed      — chunk vectors (Gemini embeddings, or the local hashing encoder)
+8. index      — chunks and units stored; the retrieval index (BM25 + vectors + phrase graph) rebuilt
+9. link       — supersede / contradiction proposals against older units of the same startup (R5)
+10. cemetery  — a stopped project becomes a proposed cemetery record
+11. discover  — Forgotten Knowledge Discovery for issues and ideas
+12. claims    — the F4 knowledge layer (never fails ingestion)
+
+Reprocessing keeps the id of every unit that is extracted again (so links, verifications and
+discovery feedback a person gave survive); units that are no longer extracted are retired under R6.
 """
 
 from __future__ import annotations
@@ -20,7 +26,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
 
-from . import access, cemetery, db, discovery, memory, retrieval, review
+from . import access, cemetery, db, discovery, memory, retrieval, review, rules
 from .concepts import concept_tokens
 from .config import get_settings
 from .embeddings import Embedder, EmbeddingUnavailable, hashing_embedding
@@ -59,6 +65,7 @@ def ingest(user: Dict[str, Any], filename: str, data: bytes, title: str = "", st
     startup = startup or None
     check_upload_rights(user, startup, visibility)
     srow = _startup_row(startup)
+    rules.check_document_date(doc_date, sample)
     if len(data) > s.MAX_UPLOAD_MB * 1024 * 1024:
         raise HTTPException(413, f"File is larger than {s.MAX_UPLOAD_MB} MB.")
     if not data.strip():
@@ -78,11 +85,15 @@ def ingest(user: Dict[str, Any], filename: str, data: bytes, title: str = "", st
            "run_id": None, "sample": sample}
     db.insert_row(db.documents, doc)
     audit_event(user["username"], user["role"], "document.upload", f"{doc['title']} ({visibility})")
-    process(doc_id, data, user["username"], run_discovery=run_discovery)
+    checks = (f"{filename}: {len(data):,} bytes (limit {s.MAX_UPLOAD_MB} MB), not empty, new content "
+              f"(sha256 {digest[:12]}…), {user['role']} may upload {visibility} for {startup or 'the hub'}, "
+              f"date {doc_date or 'unknown'}")
+    process(doc_id, data, user["username"], run_discovery=run_discovery, validated=checks)
     return db.one(db.select(db.documents).where(db.documents.c.id == doc_id))
 
 
-def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discovery: bool = True) -> None:
+def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discovery: bool = True,
+            validated: str = "") -> None:
     doc = db.one(db.select(db.documents).where(db.documents.c.id == doc_id))
     use_llm = bool(setting("llm_enabled"))
     db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(stage="Processing", error=""))
@@ -91,6 +102,11 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
                      params={"filename": doc["filename"], "visibility": doc["visibility"],
                              "startup": doc["startup"] or "hub"}) as run:
             db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(run_id=run.id))
+            with run.step("validate") as st:
+                if validated:
+                    st["detail"] = validated[:300]
+                else:  # reprocess: the upload was validated when it arrived
+                    st["status"], st["detail"] = "skipped", "Reprocessing stored text; validated at upload."
             with run.step("parse") as st:
                 if data is not None:
                     parsed = parse_file(doc["filename"], data)
@@ -107,7 +123,10 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
                 declared = doc["original_language"] if doc["original_language"] not in ("auto", "en", None, "") else None
                 tr = translate_to_english(raw, enabled=bool(setting("translator_enabled")), declared=declared)
                 parsed.text = tr.text
-                st["status"], st["detail"] = ("completed" if tr.status == "translated" else "skipped"), tr.detail
+                st["status"] = {"translated": "completed", "failed": "fallback"}.get(tr.status, "skipped")
+                st["detail"] = tr.detail
+                if tr.status == "failed":
+                    log("WARN", "translate", f"{doc['title']}: {tr.detail}"[:500])
             with run.step("chunk") as st:
                 template = classify_template(parsed.text, parsed.source_type)
                 chunks = chunk_document(parsed, template, doc["title"])
@@ -115,51 +134,82 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
                     raise ParseError("The document produced no chunks.")
                 st["detail"] = f"template {template}"
                 st["counts"] = {"chunks": len(chunks)}
-            # replace previous chunks / units of this document (reprocess)
-            _clear_derived(doc_id)
             rows = [{"id": db.new_id(), "document_id": doc_id, "ord": c.ord, "section": c.section, "page": c.page,
                      "text": c.text, "embedding": None, "embed_signature": "",
                      "phrases": retrieval.phrases_of(f"{c.section}\n{c.text}"), "edited": False} for c in chunks]
+            with run.step("extract") as st:
+                units, engine = extract(rows, doc["title"], use_llm)
+                candidates = []
+                for ci, u in units:
+                    c = rows[ci]
+                    candidates.append({
+                        "id": db.new_id(), "document_id": doc_id, "chunk_id": c["id"], "kind": u.kind,
+                        "statement": u.statement, "why": u.why, "who": u.who or "unknown",
+                        "alternatives": u.alternatives, "status": "active", "startup": doc["startup"],
+                        "valid_from": u.date if u.date and (not doc["doc_date"] or u.date <= doc["doc_date"]) else doc["doc_date"],
+                        "invalid_at": None, "recorded_at": db.iso(),
+                        "confidence": u.confidence, "concepts": sorted(concept_tokens(f"{u.statement} {u.why}")),
+                        "technologies": technologies(f"{u.statement} {u.why}"), "verified": False})
+                st["detail"] = f"engine {engine}"
+                st["counts"] = {k: sum(1 for m in candidates if m["kind"] == k)
+                                for k in sorted({m["kind"] for m in candidates})}
+            with run.step("rules") as st:
+                mem_rows, report = rules.apply_unit_rules(doc, [r["id"] for r in rows], candidates)
+                st["detail"] = rules.summary(report)[:300]
+                st["counts"] = {"extracted": len(candidates), "stored": len(mem_rows),
+                                **{f"{k}.{n}": v for k in ("R1", "R2", "R3", "R4")
+                                   for n, v in report[k].items() if n != "checked"}}
+                if report["refused"]:
+                    run.set_tag("rules.refused", "; ".join(f"{r['rule']}: {r['statement']} ({r['why']})"
+                                                           for r in report["refused"])[:4000])
             with run.step("embed") as st:
                 emb = Embedder()
                 texts = [f"{doc['title']} · {r['section']}\n{r['text']}" for r in rows]
                 try:
                     vecs, sig = emb.embed(texts), emb.signature
                 except EmbeddingUnavailable as exc:
-                    vecs, sig = [hashing_embedding(t) for t in texts], f"hashing-lexical:{len(hashing_embedding('x'))}"
+                    dim = get_settings().EMBEDDING_DIM
+                    vecs, sig = [hashing_embedding(t, dim) for t in texts], f"hashing-lexical:{dim}"
                     st["status"], st["detail"] = "fallback", f"Embedding API failed ({exc}); local encoder used."
                     log("WARN", "embed", f"{doc['title']}: {exc}")
                 for r, v in zip(rows, vecs):
                     r["embedding"], r["embed_signature"] = v, sig
-                st["detail"] = st["detail"] or sig
-            db.insert_many(db.chunks, rows)
-            with run.step("extract") as st:
-                units, engine = extract(rows, doc["title"], use_llm)
-                verify_below = float(setting("verify_below_confidence"))
-                mem_rows = []
-                for ci, u in units:
-                    c = rows[ci]
-                    mem_rows.append({
-                        "id": db.new_id(), "document_id": doc_id, "chunk_id": c["id"], "kind": u.kind,
-                        "statement": u.statement, "why": u.why, "who": u.who or "unknown",
-                        "alternatives": u.alternatives, "status": "active", "startup": doc["startup"],
-                        "valid_from": u.date if u.date and (not doc["doc_date"] or u.date <= doc["doc_date"]) else doc["doc_date"], "invalid_at": None, "recorded_at": db.iso(),
-                        "confidence": u.confidence, "concepts": sorted(concept_tokens(f"{u.statement} {u.why}")),
-                        "technologies": technologies(f"{u.statement} {u.why}"), "verified": False})
-                db.insert_many(db.memories, mem_rows)
+                st["detail"] = st["detail"] or f"{sig}, {len(vecs)} vector(s)"
+            with run.step("index") as st:
+                old = {(m["kind"], m["statement"].lower()): m for m in
+                       db.rows(db.select(db.memories).where(db.memories.c.document_id == doc_id))}
+                _clear_chunks(doc_id)  # reprocess: chunks are rebuilt; units are matched below
+                db.insert_many(db.chunks, rows)
+                kept, new_rows = 0, []
                 for m in mem_rows:
-                    if m["confidence"] < verify_below:
+                    prev = old.pop((m["kind"], m["statement"].lower()), None)
+                    if prev:  # the same unit again: keep its id, status, verification and links
+                        db.execute(db.update(db.memories).where(db.memories.c.id == prev["id"]).values(
+                            chunk_id=m["chunk_id"], why=m["why"], who=m["who"], alternatives=m["alternatives"],
+                            confidence=m["confidence"], concepts=m["concepts"], technologies=m["technologies"],
+                            valid_from=m["valid_from"] if prev["status"] == "active" else prev["valid_from"]))
+                        m.update(id=prev["id"], verified=prev["verified"], status=prev["status"])
+                        kept += 1
+                    else:
+                        new_rows.append(m)
+                db.insert_many(db.memories, new_rows)
+                retired = rules.retire_units([m["id"] for m in old.values()],
+                                             f"no longer extracted from “{doc['title']}”", user) if old else {}
+                verify_below = float(setting("verify_below_confidence"))
+                for m in mem_rows:
+                    if m["confidence"] < verify_below and not m["verified"] and m["status"] != "revoked":
                         review.create("verify", m["id"], None, f"Extracted with confidence {m['confidence']:.2f}; "
                                       "a person should check it against the source.", m["confidence"],
                                       engine=engine, run_id=run.id)
-                st["detail"] = f"engine {engine}"
-                st["counts"] = {k: sum(1 for m in mem_rows if m["kind"] == k)
-                                for k in sorted({m["kind"] for m in mem_rows})}
-            db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(
-                raw_text=raw, text=parsed.text, source_type=parsed.source_type, template=template,
-                original_language=tr.original_language,
-                stage="Ready"))
-            retrieval.invalidate()
+                db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(
+                    raw_text=raw, text=parsed.text, source_type=parsed.source_type, template=template,
+                    original_language=tr.original_language, stage="Ready"))
+                retrieval.invalidate()
+                st["counts"] = {"chunks": len(rows), "units_new": len(new_rows), "units_kept": kept,
+                                "units_retired": len(old)}
+                st["detail"] = (f"{len(rows)} chunk(s), {len(mem_rows)} unit(s) stored"
+                                + (f"; R6 retired {len(old)} unit(s), closed {retired.get('links_closed', 0)} "
+                                   "confirmed link(s)" if old else ""))
             with run.step("link") as st:
                 st["counts"] = memory.link_document(doc_id, run.id)
             with run.step("cemetery") as st:
@@ -182,7 +232,8 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
                 except Exception as exc:  # noqa: BLE001 — the existing steps above have already succeeded
                     st["status"], st["detail"] = "failed", f"F4 extractor: {exc}"[:300]
                     log("WARN", "layer", f"{doc['title']}: {exc}"[:500])
-            run.log_metrics({"chunks": len(rows), "units": len(mem_rows)})
+            run.log_metrics({"chunks": len(rows), "units": len(mem_rows), "units_extracted": len(candidates),
+                             "units_refused": len(report["refused"])})
     except Exception as exc:
         msg = str(exc.detail) if isinstance(exc, HTTPException) else f"{exc}"
         db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(stage="Failed",
@@ -193,23 +244,22 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
         raise
 
 
-def _clear_derived(doc_id: str) -> None:
+def _clear_chunks(doc_id: str) -> None:
+    """Remove a document's chunks, their edit history and its F4 layer rows (rebuilt by the pipeline)."""
     from . import layer
 
     layer.clear_document(doc_id)
-    mem_ids = [m["id"] for m in db.rows(db.select(db.memories.c.id).where(db.memories.c.document_id == doc_id))]
-    if mem_ids:
-        db.execute(db.delete(db.edges).where(db.or_(db.edges.c.source_id.in_(mem_ids),
-                                                    db.edges.c.target_id.in_(mem_ids))))
-        db.execute(db.delete(db.proposals).where(db.and_(db.proposals.c.state.in_(["open", "need_info"]),
-                                                         db.or_(db.proposals.c.source_id.in_(mem_ids),
-                                                                db.proposals.c.target_id.in_(mem_ids)))))
-        db.execute(db.delete(db.discoveries).where(db.discoveries.c.item_id.in_(mem_ids)))
-    db.execute(db.delete(db.memories).where(db.memories.c.document_id == doc_id))
     chunk_ids = [c["id"] for c in db.rows(db.select(db.chunks.c.id).where(db.chunks.c.document_id == doc_id))]
     if chunk_ids:
         db.execute(db.delete(db.revisions).where(db.revisions.c.chunk_id.in_(chunk_ids)))
     db.execute(db.delete(db.chunks).where(db.chunks.c.document_id == doc_id))
+
+
+def _clear_derived(doc_id: str, reason: str, by: str = "system", role: str = "system") -> Dict[str, int]:
+    """Remove everything derived from a document; its units are retired under R6."""
+    _clear_chunks(doc_id)
+    mem_ids = [m["id"] for m in db.rows(db.select(db.memories.c.id).where(db.memories.c.document_id == doc_id))]
+    return rules.retire_units(mem_ids, reason, by, role)
 
 
 def reprocess(user: Dict[str, Any], doc_id: str) -> Dict[str, Any]:
@@ -227,7 +277,7 @@ def delete_document(user: Dict[str, Any], doc_id: str) -> None:
     doc = access.document(access.scope_of(user), doc_id)
     if not access.can_edit_document(access.scope_of(user), doc):
         raise HTTPException(403, "Only the owner or the programme manager can delete this document.")
-    _clear_derived(doc_id)
+    _clear_derived(doc_id, f"document “{doc['title']}” deleted", user["username"], user["role"])
     db.execute(db.delete(db.cemetery).where(db.and_(db.cemetery.c.state != "published", db.cemetery.c.id.in_(
         db.select(db.proposals.c.target_id).where(db.proposals.c.source_id == doc_id)))))
     db.execute(db.delete(db.proposals).where(db.proposals.c.source_id == doc_id))
@@ -262,7 +312,8 @@ def edit_chunk(user: Dict[str, Any], chunk_id: str, text: str, note: str = "") -
     try:
         vec, sig = emb.embed_one(f"{doc['title']} · {c['section']}\n{text}"), emb.signature
     except EmbeddingUnavailable:
-        vec, sig = hashing_embedding(text), "hashing-lexical:768"
+        dim = get_settings().EMBEDDING_DIM
+        vec, sig = hashing_embedding(f"{doc['title']} · {c['section']}\n{text}", dim), f"hashing-lexical:{dim}"
     db.insert_row(db.revisions, {"id": db.new_id(), "chunk_id": chunk_id, "before": c["text"], "after": text,
                                  "by": user["username"], "at": db.iso(), "note": note[:500]})
     db.execute(db.update(db.chunks).where(db.chunks.c.id == chunk_id).values(

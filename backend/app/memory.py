@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import HTTPException
 
-from . import access, db, llm, review
+from . import access, db, llm, review, rules
 from .concepts import label
 from .governance import audit_event, setting
 from .retrieval import content_terms
@@ -146,7 +146,7 @@ def link_document(doc_id: str, run_id: Optional[str] = None) -> Dict[str, int]:
     for n in new_units:
         for o in older:
             newer, old = (n, o) if (n["valid_from"] or "") >= (o["valid_from"] or "") else (o, n)
-            if newer["kind"] == "decision" and old["kind"] == "decision":
+            if newer["kind"] == "decision" and old["kind"] == "decision" and not rules.check_link("supersede", newer, old):
                 hit = supersedes(newer, old)
                 if hit:
                     judged = _llm_relation(newer, old)
@@ -156,7 +156,7 @@ def link_document(doc_id: str, run_id: Optional[str] = None) -> Dict[str, int]:
                                   hit[0], engine="llm" if judged else "heuristic", run_id=run_id)
                     made["supersede"] += 1
                     continue
-            if newer["kind"] in ("fact", "decision", "change") and old["kind"] in ("fact", "decision", "change"):
+            if not rules.check_link("contradiction", newer, old):
                 why = contradiction(newer["statement"], old["statement"])
                 if why and not re.search(REPLACE_CUES, newer["statement"], re.I):
                     judged = _llm_relation(newer, old)

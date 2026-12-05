@@ -847,6 +847,13 @@ def admin_mlflow_test(user=Admin):
     return {**hub.mirror_status(), **tracking.check_mlflow()}
 
 
+@app.get("/api/rules")
+def rules_policy(user=Anyone):
+    from . import rules
+
+    return rules.policy()
+
+
 @app.get("/api/admin/engines")
 def admin_engines(user=Admin):
     return overview.engines()

@@ -21,6 +21,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # Organisational memory
     "supersede_similarity": 0.30,
     "verify_below_confidence": 0.75,
+    "rule_min_confidence": 0.70,
     # Forgotten Knowledge Discovery
     "discovery_min_score": 0.25,
     "discovery_candidates": 8,
@@ -38,6 +39,7 @@ SETTING_HELP: Dict[str, str] = {
     "evidence_min_coverage": "Ask Echo · share of question terms the best passage must contain, else 'not enough evidence'",
     "supersede_similarity": "Memory · similarity for proposing that a newer decision replaces an older one",
     "verify_below_confidence": "Memory · extracted units below this confidence wait for a person to verify",
+    "rule_min_confidence": "Rules · R1: extracted units below this confidence are not stored",
     "discovery_min_score": "Discovery · minimum retrieval score for a candidate to be judged",
     "discovery_candidates": "Discovery · candidates judged per new item",
     "llm_enabled": "Use Gemma for extraction, judging and answers when configured",

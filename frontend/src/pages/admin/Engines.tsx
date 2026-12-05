@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Cog, Cpu, Database, Languages, Layers, LineChart, Search } from "lucide-react";
+import { Cog, Cpu, Database, Languages, Layers, LineChart, Scale, Search } from "lucide-react";
 import { api } from "../../api";
 import { Card, Chip, EngineChip, ErrorBox, Loading, Notice, PageHead, Rows, useAsync } from "../../ui";
 
@@ -41,6 +41,14 @@ export function Engines() {
           </div>
         ))}
       </div>
+      {data.rules && (
+        <Card title={<span className="flex items-center gap-2"><Scale size={16} className="text-brand" />Rules engine R1–R6</span>}
+          sub={data.rules.last ? `Last applied to ${data.rules.last.run.replace(/^Ingest · /, "")}` : "Not applied yet"} className="mb-4">
+          <table className="w-full text-[13px]"><thead><tr><th className="th w-16">Rule</th><th className="th w-48">Name</th><th className="th">What it enforces</th></tr></thead>
+            <tbody>{data.rules.rules.map((r: any) => <tr key={r.id}><td className="td mono">{r.id}</td><td className="td font-medium">{r.name}</td><td className="td text-muted">{r.rule}</td></tr>)}</tbody></table>
+          {data.rules.last && <div className="px-4 py-3 text-[12px] mono text-faint border-t border-line">{data.rules.last.detail}</div>}
+        </Card>
+      )}
       <Card title="Language model usage" sub={`model ${data.llm_usage.model} · spend cap $${data.llm_usage.cap_usd}`}>
         <div className="p-5">
           <Rows rows={[["Spent", `$${data.llm_usage.spent_usd}`], ["Enabled", data.llm_usage.enabled ? <Chip tone="green">yes</Chip> : <Chip>no — heuristics</Chip>]]} />
