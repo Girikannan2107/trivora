@@ -23,7 +23,14 @@ class Settings(BaseSettings):
     # 1. Supabase (PostgreSQL + pgvector)
     SUPABASE_URL: str = ""
     SUPABASE_SERVICE_KEY: str = ""
+    SUPABASE_SECRET_KEY: str = ""
+    SUPABASE_PUBLISHABLE_KEY: str = ""
+    SUPABASE_JWKS_URL: str = ""
     DATABASE_URL: str = ""
+
+    @property
+    def effective_supabase_key(self) -> str:
+        return self.SUPABASE_SECRET_KEY or self.SUPABASE_SERVICE_KEY
 
     @field_validator("SUPABASE_URL", mode="before")
     @classmethod
@@ -34,28 +41,24 @@ class Settings(BaseSettings):
             return f"https://{match.group(1)}.supabase.co"
         return val
 
-    # 2. PaddleOCR API
-    PADDLEOCR_API_URL: str = ""
-    PADDLEOCR_API_KEY: str = ""
-
-    # 3. Indian Language Translator API (Sarvam / Bhashini / Google)
+    # 2. Indian Language Translator API (Sarvam / Bhashini / Google)
     TRANSLATOR_PROVIDER: str = "sarvam"  # sarvam | bhashini | google | custom
     TRANSLATOR_API_URL: str = ""
     TRANSLATOR_API_KEY: str = ""
     TRANSLATOR_USER_ID: str = ""  # Optional for Bhashini ULCA
     MURIL_API_KEY: str = ""  # Optional HuggingFace token for google/muril-base-cased
 
-    # 4. Gemma 4 LLM API (Google AI Studio / OpenRouter / HuggingFace / vLLM)
+    # 3. Gemma 4 LLM API (Google AI Studio / OpenRouter / HuggingFace / vLLM)
     GEMMA_PROVIDER: str = "openai_compatible"  # google_ai_studio | openai_compatible
     GEMMA_API_URL: str = ""
     GEMMA_API_KEY: str = ""
     GEMMA_MODEL_NAME: str = "gemma-4-27b-it"
 
-    # 5. Embedding Model API (768-dim vector)
+    # 4. Embedding Model API (768-dim vector)
     EMBEDDING_PROVIDER: str = "openai_compatible"  # google_ai_studio | openai_compatible | huggingface | local
     EMBEDDING_API_URL: str = ""
     EMBEDDING_API_KEY: str = ""
-    EMBEDDING_MODEL_NAME: str = "text-embedding-004"
+    EMBEDDING_MODEL_NAME: str = "gemini-embedding-001"
     EMBEDDING_DIM: int = 768
 
     @property
@@ -65,12 +68,13 @@ class Settings(BaseSettings):
     def connector_status(self) -> dict[str, dict[str, object]]:
         return {
             "supabase": {
-                "configured": bool(self.SUPABASE_URL and self.SUPABASE_SERVICE_KEY) or bool(self.DATABASE_URL),
-                "mode": "live" if ((self.SUPABASE_URL and self.SUPABASE_SERVICE_KEY) or self.DATABASE_URL) else "in_memory_stub",
+                "configured": bool(self.SUPABASE_URL and self.effective_supabase_key) or bool(self.DATABASE_URL),
+                "mode": "live" if ((self.SUPABASE_URL and self.effective_supabase_key) or self.DATABASE_URL) else "in_memory_stub",
             },
-            "paddleocr": {
-                "configured": bool(self.PADDLEOCR_API_URL),
-                "mode": "live" if self.PADDLEOCR_API_URL else "stub",
+            "local_ocr": {
+                "configured": True,
+                "engine": "rapidocr_onnxruntime",
+                "mode": "local",
             },
             "translator": {
                 "configured": bool(self.TRANSLATOR_API_URL and self.TRANSLATOR_API_KEY),

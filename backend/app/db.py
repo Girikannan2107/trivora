@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -9,6 +10,24 @@ from typing import Any, Dict, List, Optional
 from .config import get_settings
 from .embeddings import cosine_similarity
 from .models import DocumentRecord, EdgeRecord, MemoryRecord, MemoryStatus
+
+
+def _parse_memory_row(
+    row: Dict[str, Any],
+    doc: Optional[DocumentRecord] = None,
+) -> MemoryRecord:
+    """Normalize Supabase PostgREST row (including stringified pgvector embeddings)."""
+    data = dict(row)
+    emb = data.get("embedding")
+    if isinstance(emb, str):
+        try:
+            data["embedding"] = [float(x) for x in json.loads(emb)]
+        except Exception:
+            data["embedding"] = None
+    if doc is not None:
+        data["doc_title"] = doc.title
+        data["original_language"] = doc.original_language
+    return MemoryRecord(**data)
 
 
 class MemoryStore:
@@ -20,23 +39,24 @@ class MemoryStore:
         self._use_supabase = False
         self.supabase_warning: Optional[str] = None
 
-        if self.settings.SUPABASE_URL and self.settings.SUPABASE_SERVICE_KEY:
+        supabase_key = self.settings.effective_supabase_key
+        if self.settings.SUPABASE_URL and supabase_key:
             try:
                 from supabase import create_client
 
                 client = create_client(
                     self.settings.SUPABASE_URL,
-                    self.settings.SUPABASE_SERVICE_KEY,
+                    supabase_key,
                 )
-                # Verify schema.sql tables exist before enabling live mode
+                # Verify schema.sql tables & grants are ready before enabling live mode
                 client.table("documents").select("id").limit(1).execute()
                 self._supabase_client = client
                 self._use_supabase = True
             except Exception as exc:
                 self._use_supabase = False
                 self.supabase_warning = (
-                    f"Supabase connected, but schema tables are not ready yet ({exc}). "
-                    "Run backend/schema.sql in Supabase SQL Editor; using in-memory store for now."
+                    f"Supabase connected, but schema/permissions are not ready yet ({exc}). "
+                    "Run backend/schema.sql (including GRANTs) in Supabase SQL Editor; using in-memory store for now."
                 )
 
         # In-memory fallback tables matching schema.sql 1:1
@@ -139,11 +159,7 @@ class MemoryStore:
             if res.data:
                 row = res.data[0]
                 doc = await self.get_document(row["document_id"])
-                return MemoryRecord(
-                    **row,
-                    doc_title=doc.title if doc else None,
-                    original_language=doc.original_language if doc else None,
-                )
+                return _parse_memory_row(row, doc)
             return None
         mem = self._memories.get(memory_id)
         if mem:
@@ -160,17 +176,7 @@ class MemoryStore:
         if self.is_live_supabase:
             docs = {d.id: d for d in await self.list_documents()}
             res = self._supabase_client.table("memories").select("*").order("memory_date", desc=True).execute()
-            results: List[MemoryRecord] = []
-            for row in res.data or []:
-                doc = docs.get(row["document_id"])
-                results.append(
-                    MemoryRecord(
-                        **row,
-                        doc_title=doc.title if doc else None,
-                        original_language=doc.original_language if doc else None,
-                    )
-                )
-            return results
+            return [_parse_memory_row(row, docs.get(row["document_id"])) for row in (res.data or [])]
 
         results = []
         for mem in sorted(self._memories.values(), key=lambda m: m.memory_date, reverse=True):
@@ -212,17 +218,7 @@ class MemoryStore:
                     "match_count": match_count,
                 },
             ).execute()
-            matched: List[MemoryRecord] = []
-            for row in res.data or []:
-                doc = docs.get(row["document_id"])
-                matched.append(
-                    MemoryRecord(
-                        **row,
-                        doc_title=doc.title if doc else None,
-                        original_language=doc.original_language if doc else None,
-                    )
-                )
-            return matched
+            return [_parse_memory_row(row, docs.get(row["document_id"])) for row in (res.data or [])]
 
         scored: List[MemoryRecord] = []
         for mem in await self.list_memories():

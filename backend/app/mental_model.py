@@ -82,6 +82,7 @@ def _heuristic_evaluate_evolution(
         invalidation_cues = [
             "offload", "streaming", "eliminat", "remov", "solv", "no longer",
             "decoupl", "migrat", "now supports", "resolv", "pipeline",
+            "sandbox", "went live", "approved", "waived", "automated", "cut",
         ]
         if len(shared) >= 2 and any(cue in new_text for cue in invalidation_cues):
             return (
@@ -89,10 +90,13 @@ def _heuristic_evaluate_evolution(
                 f"New constraint change ('{new_mem.summary}') removes the original blocker behind '{old_mem.summary}'.",
             )
 
-    # Case 2: New DECISION or CONSTRAINT_CHANGE supersedes an older ACTIVE DECISION on overlapping architecture
+    # Case 2: New DECISION or CONSTRAINT_CHANGE supersedes an older ACTIVE DECISION on overlapping domain
     if old_mem.memory_type == "DECISION" and old_mem.status == "ACTIVE":
-        supersede_cues = ["migrated", "replaced", "switched", "supersedes", "moving to", "adopted", "instead of"]
-        if len(shared) >= 3 and (
+        supersede_cues = [
+            "migrated", "replaced", "switched", "supersedes", "moving to", "adopted",
+            "instead of", "sandbox", "went live", "eliminat", "automated",
+        ]
+        if len(shared) >= 2 and (
             new_mem.project_name == old_mem.project_name or any(cue in new_text for cue in supersede_cues)
         ):
             return (
@@ -165,12 +169,18 @@ async def update_mental_model_on_ingest(
                     relation, reasoning = heuristic
 
             if relation:
-                edge, target_status = build_immutable_edge(
-                    source_memory_id=new_mem.id,
-                    target_memory_id=old_mem.id,
-                    relation_type=relation,
-                    reasoning=reasoning,
-                )
+                try:
+                    edge, target_status = build_immutable_edge(
+                        source_memory_id=new_mem.id,
+                        target_memory_id=old_mem.id,
+                        relation_type=relation,
+                        reasoning=reasoning,
+                        source_memory=new_mem,
+                        target_memory=old_mem,
+                    )
+                except ValueError:
+                    # Rule R5 rejected invalid source/target or chronological edge transition
+                    continue
                 await db.insert_edge(edge)
                 if target_status:
                     await db.update_memory_status(old_mem.id, target_status)

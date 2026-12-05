@@ -118,6 +118,33 @@ export interface MentalModelUpdate {
   similarity: number;
 }
 
+export interface RulesetRejection {
+  rule_id: string;
+  reason: string;
+  candidate_summary: string;
+  confidence_score: number;
+}
+
+export interface RulesetAuditResult {
+  accepted_count: number;
+  rejected_count: number;
+  rejections: RulesetRejection[];
+  enforced_rules: string[];
+}
+
+export interface RulesetPolicy {
+  hub_domain: string;
+  min_confidence_score: number;
+  min_summary_chars: number;
+  min_rationale_chars: number;
+  duplicate_jaccard_threshold: number;
+  rules: {
+    id: string;
+    name: string;
+    description: string;
+  }[];
+}
+
 export interface IngestResponse {
   document: DocumentSummary & {
     author: string;
@@ -129,6 +156,7 @@ export interface IngestResponse {
   entities: ExtractedEntity[];
   memories_created: MemoryNode[];
   filtered_low_confidence_count: number;
+  ruleset_audit?: RulesetAuditResult | null;
   mental_model_updates: MentalModelUpdate[];
 }
 

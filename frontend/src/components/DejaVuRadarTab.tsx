@@ -16,22 +16,22 @@ import type { DejaVuAlertCard, DejaVuResponse } from "../types";
 
 const PRESET_SCENARIOS = [
   {
-    label: "GraphQL for Analytics Dashboard",
-    project: "Customer-Insights-2026",
+    label: "Cohort-05 Instant Digital Credit (No Physical KYC)",
+    project: "PayRail-Cohort-05",
     query:
-      "Should our team adopt GraphQL for the new Customer Analytics Dashboard with heavy pagination queries?",
+      "Our Cohort-05 FinTech startup wants to launch instant Account Aggregator digital credit underwriting without physical KYC for rural merchants.",
   },
   {
-    label: "504 Postgres Connection Exhaustion",
-    project: "Orders-Service-V2",
+    label: "Clinic Tablet Offline Sync Drops",
+    project: "GramCare-Cohort-05",
     query:
-      "We are seeing intermittent 504 Postgres connection pool timeouts during traffic spikes and flash sales.",
+      "Rural clinic tablets are dropping offline syncs mid-consultation and creating duplicate patient records.",
   },
   {
-    label: "Slow Vector Search on Metadata",
-    project: "Support-Copilot",
+    label: "Regional Tamil Farmer Voice Onboarding 3G Timeouts",
+    project: "KrishiVoice-Cohort-05",
     query:
-      "Our pgvector similarity recall with regional Tamil/English metadata filters is degrading p95 latency.",
+      "Voice onboarding for Tamil farmers is timing out over low-bandwidth 3G rural connections.",
   },
 ];
 
@@ -104,22 +104,22 @@ export const DejaVuRadarTab: React.FC = () => {
             </div>
             <div>
               <h2 className="text-lg font-semibold text-white">
-                Current Team Discussion / Problem
+                Current Startup Pitch / Founder Blocker / Mentor Review
               </h2>
               <p className="text-sm text-slate-400">
-                Type a technical proposal, ticket, or architectural debate — Echo scans all historical projects in real time.
+                Enter a startup proposal, regulatory hurdle, or technical blocker — Echo scans all past cohorts in real time.
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <label className="text-xs uppercase tracking-wider text-slate-400">Project:</label>
+            <label className="text-xs uppercase tracking-wider text-slate-400">Startup / Cohort:</label>
             <input
               type="text"
               value={currentProject}
               onChange={(e) => setCurrentProject(e.target.value)}
               className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
-              placeholder="Current Project"
+              placeholder="Startup / Cohort"
             />
           </div>
         </div>

@@ -1,19 +1,19 @@
-"""Multi-format ingestion & PaddleOCR API adapter (backend/app/ingest.py)."""
+"""Multi-format ingestion & self-contained Local OCR engine (backend/app/ingest.py)."""
 
 from __future__ import annotations
 
-import base64
+import asyncio
 import csv
 import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
-import httpx
+import numpy as np
+from PIL import Image
 from pypdf import PdfReader
 from pptx import Presentation
 
-from .config import get_settings
 from .models import PipelineStepStatus, SourceType
 
 
@@ -24,80 +24,75 @@ class IngestedContent:
     ocr_step: PipelineStepStatus
 
 
-class PaddleOCRAdapter:
-    """Adapter for external PaddleOCR HTTP API with intelligent stub fallback."""
+class LocalOCREngine:
+    """Self-contained ONNX OCR engine (RapidOCR + pypdfium2) for images & scanned PDFs."""
 
-    def __init__(self) -> None:
-        self.settings = get_settings()
+    _engine = None
 
-    async def extract_text(self, file_bytes: bytes, filename: str) -> tuple[str, PipelineStepStatus]:
-        url = self.settings.PADDLEOCR_API_URL
-        token = self.settings.PADDLEOCR_API_KEY
+    @classmethod
+    def _get_engine(cls):
+        if cls._engine is None:
+            from rapidocr_onnxruntime import RapidOCR
 
-        if url:
-            try:
-                headers = {}
-                if token:
-                    headers["Authorization"] = f"Bearer {token}"
+            cls._engine = RapidOCR()
+        return cls._engine
 
-                async with httpx.AsyncClient(timeout=45.0) as client:
-                    # Try multipart upload first; many PaddleOCR microservices accept either file or base64 JSON
-                    files = {"file": (filename, file_bytes)}
-                    resp = await client.post(url, headers=headers, files=files)
-                    if resp.status_code == 415 or resp.status_code == 422:
-                        b64 = base64.b64encode(file_bytes).decode("utf-8")
-                        resp = await client.post(
-                            url,
-                            headers={**headers, "Content-Type": "application/json"},
-                            json={"image": b64, "filename": filename},
-                        )
-                    resp.raise_for_status()
-                    payload = resp.json()
+    @classmethod
+    def _ocr_pil_image(cls, pil_img: Image.Image) -> List[str]:
+        rgb = pil_img.convert("RGB")
+        arr = np.array(rgb)
+        engine = cls._get_engine()
+        result, _ = engine(arr)
+        if not result:
+            return []
+        return [item[1].strip() for item in result if len(item) >= 2 and str(item[1]).strip()]
 
-                    # Normalize common PaddleOCR response formats
-                    if isinstance(payload, dict):
-                        if "text" in payload and isinstance(payload["text"], str):
-                            extracted = payload["text"]
-                        elif "results" in payload and isinstance(payload["results"], list):
-                            lines = [
-                                item.get("text", "") if isinstance(item, dict) else str(item)
-                                for item in payload["results"]
-                            ]
-                            extracted = "\n".join(line for line in lines if line)
-                        elif "data" in payload:
-                            extracted = str(payload["data"])
-                        else:
-                            extracted = str(payload)
-                    else:
-                        extracted = str(payload)
+    @classmethod
+    def _extract_image_sync(cls, file_bytes: bytes) -> str:
+        img = Image.open(io.BytesIO(file_bytes))
+        lines = cls._ocr_pil_image(img)
+        return "\n".join(lines).strip()
 
-                    return extracted.strip(), PipelineStepStatus(
-                        step="PaddleOCR",
-                        status="completed",
-                        detail=f"Extracted {len(extracted)} chars from '{filename}' via live PaddleOCR API.",
-                    )
-            except Exception as exc:
-                stub_text = self._stub_ocr(filename, reason=f"PaddleOCR API error ({exc}); used stub fallback")
-                return stub_text, PipelineStepStatus(
-                    step="PaddleOCR",
-                    status="stubbed",
-                    detail=f"Live PaddleOCR call failed ({exc}); fell back to OCR stub for '{filename}'.",
-                )
+    @classmethod
+    def _extract_scanned_pdf_sync(cls, file_bytes: bytes, max_pages: int = 12) -> tuple[str, int]:
+        import pypdfium2 as pdfium
 
-        stub_text = self._stub_ocr(filename, reason="PADDLEOCR_API_URL not configured")
-        return stub_text, PipelineStepStatus(
-            step="PaddleOCR",
-            status="stubbed",
-            detail=f"PaddleOCR stub used for scanned artifact '{filename}' (configure PADDLEOCR_API_URL for live OCR).",
+        pdf = pdfium.PdfDocument(file_bytes)
+        total_pages = min(len(pdf), max_pages)
+        page_texts: List[str] = []
+
+        for idx in range(total_pages):
+            page = pdf[idx]
+            bitmap = page.render(scale=2.0)
+            pil_img = bitmap.to_pil()
+            lines = cls._ocr_pil_image(pil_img)
+            if lines:
+                page_texts.append(f"--- Page {idx + 1} ---\n" + "\n".join(lines))
+
+        return "\n\n".join(page_texts).strip(), total_pages
+
+    async def extract_image_text(self, file_bytes: bytes, filename: str) -> tuple[str, PipelineStepStatus]:
+        extracted = await asyncio.to_thread(self._extract_image_sync, file_bytes)
+        if not extracted:
+            return "", PipelineStepStatus(
+                step="Local OCR",
+                status="completed",
+                detail=f"Scanned image '{filename}' processed with Local OCR; no readable text detected.",
+            )
+        return extracted, PipelineStepStatus(
+            step="Local OCR",
+            status="completed",
+            detail=f"Extracted {len(extracted)} chars from '{filename}' via Local OCR.",
         )
 
-    @staticmethod
-    def _stub_ocr(filename: str, reason: str) -> str:
-        return (
-            f"[OCR Stub Output for {filename} — {reason}]\n"
-            "Architecture Whiteboard Review (Platform & Infra Team):\n"
-            "Decision: Adopted Redis Cluster + PgBouncer connection pooling to stabilize PostgreSQL p99 latency under 85ms.\n"
-            "Constraint: Single primary Postgres instance could not sustain >400 concurrent analytics connections."
+    async def extract_scanned_pdf_text(
+        self, file_bytes: bytes, filename: str
+    ) -> tuple[str, PipelineStepStatus]:
+        extracted, pages = await asyncio.to_thread(self._extract_scanned_pdf_sync, file_bytes)
+        return extracted, PipelineStepStatus(
+            step="Local OCR",
+            status="completed",
+            detail=f"Rendered {pages} scanned PDF page(s) of '{filename}' and extracted {len(extracted)} chars via Local OCR.",
         )
 
 
@@ -152,14 +147,14 @@ async def extract_document_content(
     raw_text_override: Optional[str] = None,
     explicit_source_type: Optional[SourceType] = None,
 ) -> IngestedContent:
-    """Route uploaded files or raw text to the proper parser or PaddleOCR."""
+    """Route uploaded files or raw text to the proper parser or Local OCR engine."""
     if raw_text_override is not None and file_bytes is None:
         stype: SourceType = explicit_source_type or "text"
         return IngestedContent(
             raw_text=raw_text_override.strip(),
             source_type=stype,
             ocr_step=PipelineStepStatus(
-                step="PaddleOCR",
+                step="Local OCR",
                 status="skipped",
                 detail="Text/transcript payload provided directly; OCR not required.",
             ),
@@ -167,23 +162,23 @@ async def extract_document_content(
 
     assert file_bytes is not None
     ext = Path(filename).suffix.lower()
-    ocr = PaddleOCRAdapter()
+    ocr = LocalOCREngine()
 
     if ext in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff"}:
-        text, step = await ocr.extract_text(file_bytes, filename)
+        text, step = await ocr.extract_image_text(file_bytes, filename)
         return IngestedContent(raw_text=text, source_type="scan", ocr_step=step)
 
     if ext == ".pdf":
         text, looks_scanned = _extract_pdf_text(file_bytes)
         if looks_scanned:
-            ocr_text, step = await ocr.extract_text(file_bytes, filename)
+            ocr_text, step = await ocr.extract_scanned_pdf_text(file_bytes, filename)
             final_text = ocr_text if len(ocr_text) >= len(text) else text
             return IngestedContent(raw_text=final_text, source_type="scan", ocr_step=step)
         return IngestedContent(
             raw_text=text,
             source_type="pdf",
             ocr_step=PipelineStepStatus(
-                step="PaddleOCR",
+                step="Local OCR",
                 status="skipped",
                 detail=f"Digital PDF parsed with pypdf ({len(text)} chars).",
             ),
@@ -195,7 +190,7 @@ async def extract_document_content(
             raw_text=text,
             source_type="pptx",
             ocr_step=PipelineStepStatus(
-                step="PaddleOCR",
+                step="Local OCR",
                 status="skipped",
                 detail=f"PowerPoint parsed with python-pptx ({len(text)} chars).",
             ),
@@ -207,7 +202,7 @@ async def extract_document_content(
             raw_text=text,
             source_type="text",
             ocr_step=PipelineStepStatus(
-                step="PaddleOCR",
+                step="Local OCR",
                 status="skipped",
                 detail=f"CSV parsed ({len(text)} chars).",
             ),
@@ -220,7 +215,7 @@ async def extract_document_content(
         raw_text=text,
         source_type=inferred_type,
         ocr_step=PipelineStepStatus(
-            step="PaddleOCR",
+            step="Local OCR",
             status="skipped",
             detail=f"Plain text/markdown parsed ({len(text)} chars).",
         ),

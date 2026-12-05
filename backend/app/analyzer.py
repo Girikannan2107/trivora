@@ -17,14 +17,14 @@ from .models import (
     PipelineStepStatus,
 )
 
-LIGHTRAG_JSON_SCHEMA_PROMPT = """You are Project Echo's Institutional Memory Extractor using LightRAG dual-level extraction.
-Analyze the provided engineering document/transcript and extract:
+LIGHTRAG_JSON_SCHEMA_PROMPT = """You are Project Echo's Incubation Hub Institutional Memory Extractor using LightRAG dual-level extraction.
+Analyze the provided startup pitch note, mentor review, postmortem, or cohort transcript and extract:
 1. "entities": Low-level entities across categories ONLY from ["Systems", "Tools", "People", "Metrics"].
-2. "knowledge_units": High-level institutional memory units across types ONLY from ["DECISION", "REJECTED_DECISION", "PROBLEM_SOLUTION", "CONSTRAINT_CHANGE"].
+2. "knowledge_units": High-level incubation hub memory units across types ONLY from ["DECISION", "REJECTED_DECISION", "PROBLEM_SOLUTION", "CONSTRAINT_CHANGE"].
    Each unit MUST include:
    - "memory_type": one of the 4 allowed types
-   - "summary": concise statement of what was decided, rejected, solved, or changed
-   - "rationale_or_constraint": the explicit technical rationale, constraint, root cause, or blocker behind it
+   - "summary": concise statement of the startup/mentor decision, rejected approach, solved blocker, or regulatory/infra constraint change
+   - "rationale_or_constraint": the explicit technical, regulatory, GTM, or operational rationale/blocker behind it
    - "confidence_score": float between 0.0 and 1.0
 
 Return STRICT JSON matching:
@@ -194,17 +194,17 @@ def _heuristic_extract_entities(text: str) -> List[ExtractedEntity]:
 
     catalog = {
         "Systems": [
-            "GraphQL", "REST", "PostgreSQL", "Postgres", "Supabase", "ClickHouse",
-            "Kafka", "Flink", "Redis", "Debezium", "Analytics Engine", "API Gateway",
-            "Billing Service", "Search Service", "Auth Gateway", "Streaming Pipeline",
+            "Account Aggregator", "DigiLocker", "OCEN", "UPI", "ONDC", "RBI Sandbox",
+            "PostgreSQL", "Supabase", "SQLite", "Kafka", "Redis", "GraphQL", "REST",
+            "ClickHouse", "Offline Sync", "Voice Onboarding", "Credit Underwriting",
         ],
         "Tools": [
-            "PgBouncer", "PaddleOCR", "LightRAG", "Gemma 4", "Apollo", "FastAPI",
-            "Sarvam AI", "Bhashini", "Docker", "Kubernetes", "pgvector",
+            "RapidOCR", "LightRAG", "Gemma 4", "FastAPI", "Sarvam AI", "Bhashini",
+            "Opus", "PgBouncer", "pgvector", "Docker", "Kubernetes",
         ],
         "Metrics": [
-            "p99 latency", "p95 latency", "N+1 queries", "throughput", "error rate",
-            "connection pool", "memory usage", "pagination", "QPS",
+            "p99 latency", "p95 latency", "KYC turnaround", "onboarding drop-off",
+            "3G bandwidth", "sync conflict", "N+1 queries", "burn rate", "conversion rate",
         ],
     }
 

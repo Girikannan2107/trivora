@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Cpu,
@@ -7,14 +7,15 @@ import {
   Languages,
   Loader2,
   ScanText,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { api } from "../api";
-import type { IngestResponse, PipelineStepStatus } from "../types";
+import type { IngestResponse, PipelineStepStatus, RulesetPolicy } from "../types";
 
-const SAMPLE_MULTILINGUAL_TRANSCRIPT = `Rohan: நamma Billing-Gateway service-la Kafka consumer lag romba high-aa irukku.
-Meera: நாம் இப்போது synchronous Postgres writes வேண்டாம், ஏனென்றால் lock contention அதிகமாக இருக்கு.
-Decision: Adopted batched async upsert workers with dead-letter Kafka retry topics because synchronous row-level Postgres writes caused checkout lock timeouts at 1,200 RPS.`;
+const SAMPLE_MULTILINGUAL_TRANSCRIPT = `Karthik: நamma KrishiFlow Cohort-04 cold-storage sensor sync romba slow-aa irukku.
+Meera: நாம் இப்போது continuous cellular polling வேண்டாம், ஏனென்றால் rural battery drain அதிகமாக இருக்கு.
+Decision: Adopted LoRaWAN edge batching every 15 minutes with local flash buffering because continuous cellular polling drained solar IoT nodes within 6 hours.`;
 
 export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ onIngested }) => {
   const [mode, setMode] = useState<"file" | "text">("file");
@@ -22,15 +23,20 @@ export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ on
   const [dragOver, setDragOver] = useState(false);
 
   const [title, setTitle] = useState("");
-  const [projectName, setProjectName] = useState("Billing-Gateway");
-  const [teamName, setTeamName] = useState("Core Payments");
-  const [author, setAuthor] = useState("Engineering Lead");
+  const [projectName, setProjectName] = useState("KrishiFlow-Cohort-04");
+  const [teamName, setTeamName] = useState("AgriTech & IoT Pod");
+  const [author, setAuthor] = useState("Founder / Mentor");
   const [sourceType, setSourceType] = useState<"transcript" | "text">("transcript");
   const [rawContent, setRawContent] = useState(SAMPLE_MULTILINGUAL_TRANSCRIPT);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<IngestResponse | null>(null);
+  const [rulesetPolicy, setRulesetPolicy] = useState<RulesetPolicy | null>(null);
+
+  useEffect(() => {
+    void api.getRuleset().then(setRulesetPolicy).catch(() => undefined);
+  }, []);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -142,7 +148,7 @@ export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ on
               {file ? file.name : "Drag & drop PDF, PPTX, CSV, MD, TXT, or Scan (PNG/JPG)"}
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              Scanned PDFs &amp; images automatically route to PaddleOCR
+              Scanned PDFs &amp; images automatically route through built-in Local OCR
             </p>
             <label className="mt-3 inline-block cursor-pointer px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700">
               Browse File
@@ -167,13 +173,13 @@ export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ on
               <button
                 type="button"
                 onClick={() => {
-                  setTitle("Billing Kafka Sync (Tamil-English Transcript)");
+                  setTitle("KrishiFlow Mentor Sync (Tamil-English Transcript)");
                   setSourceType("transcript");
                   setRawContent(SAMPLE_MULTILINGUAL_TRANSCRIPT);
                 }}
                 className="text-xs text-indigo-400 hover:text-indigo-300"
               >
-                Load Tamil-English Sample
+                Load Tamil-English Mentor Sample
               </button>
             </div>
             <textarea
@@ -188,17 +194,17 @@ export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ on
         {/* Metadata */}
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2">
-            <label className="block text-xs text-slate-400 mb-1">Document Title</label>
+            <label className="block text-xs text-slate-400 mb-1">Pitch / Review / Document Title</label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Q1 Core API Gateway RFC"
+              placeholder="e.g. Cohort-04 Mentor Review — Cold-Chain IoT"
               className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-indigo-500"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Project Name</label>
+            <label className="block text-xs text-slate-400 mb-1">Startup / Venture</label>
             <input
               type="text"
               value={projectName}
@@ -207,7 +213,7 @@ export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ on
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Team Name</label>
+            <label className="block text-xs text-slate-400 mb-1">Track / Mentor Pod</label>
             <input
               type="text"
               value={teamName}
@@ -216,7 +222,7 @@ export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ on
             />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs text-slate-400 mb-1">Author</label>
+            <label className="block text-xs text-slate-400 mb-1">Founder / Mentor / EIR</label>
             <input
               type="text"
               value={author}
@@ -251,7 +257,7 @@ export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ on
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {(result?.pipeline_steps || [
-              { step: "PaddleOCR", status: "skipped", detail: "Awaiting upload..." },
+              { step: "Local OCR", status: "skipped", detail: "Awaiting upload..." },
               { step: "Indic Translator", status: "skipped", detail: "Awaiting text..." },
               { step: "Gemma 4 + LightRAG", status: "skipped", detail: "Awaiting extraction..." },
               { step: "Mental Model Updated", status: "skipped", detail: "Awaiting vector match..." },
@@ -274,6 +280,30 @@ export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ on
             ))}
           </div>
         </div>
+
+        {/* Incubation Hub Governance Ruleset */}
+        {rulesetPolicy && (
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                <ShieldCheck className="w-4 h-4" />
+                Active Incubation Hub Ruleset ({rulesetPolicy.rules.length} Enforced Gates)
+              </h3>
+              <span className="text-[11px] font-mono text-slate-400">
+                min_conf ≥ {rulesetPolicy.min_confidence_score.toFixed(2)}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {rulesetPolicy.rules.map((r) => (
+                <div key={r.id} className="rounded-lg bg-slate-950/70 border border-slate-800 p-2.5">
+                  <div className="text-[11px] font-mono text-indigo-300">{r.id}</div>
+                  <div className="text-xs font-medium text-white">{r.name}</div>
+                  <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">{r.description}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {result && (
           <>
@@ -341,6 +371,20 @@ export const IngestionPipelineTab: React.FC<{ onIngested?: () => void }> = ({ on
                   </div>
                 ))}
               </div>
+
+              {result.ruleset_audit && result.ruleset_audit.rejections.length > 0 && (
+                <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-1.5">
+                  <div className="text-xs font-semibold text-amber-300">
+                    Ruleset Audit Rejections ({result.ruleset_audit.rejected_count})
+                  </div>
+                  {result.ruleset_audit.rejections.map((rej, idx) => (
+                    <div key={idx} className="text-xs text-amber-100">
+                      <span className="font-mono text-amber-300">{rej.rule_id}</span>: {rej.reason} —{" "}
+                      <span className="text-slate-300">"{rej.candidate_summary}"</span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {result.mental_model_updates.length > 0 && (
                 <div className="rounded-xl bg-indigo-950/40 border border-indigo-500/30 p-4 space-y-2">

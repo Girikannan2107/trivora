@@ -9,9 +9,9 @@ interface Turn {
 }
 
 const SUGGESTED_QUESTIONS = [
-  "Why did Platform Architecture reject GraphQL earlier, and should we reconsider it now?",
-  "How did Payments SRE fix 504 Postgres connection exhaustion?",
-  "What did the Chennai Search Squad decide about pgvector latency?",
+  "Why did Cohort-02 FinSetu-UPI reject instant digital credit underwriting, and should Cohort-05 reconsider it now?",
+  "How did MedScan-Vernacular fix rural clinic offline tablet sync drops?",
+  "What did the AgriPulse-Tamil mentor review decide about 3G farmer voice onboarding?",
 ];
 
 export const GroundedChatTab: React.FC = () => {

@@ -11,7 +11,7 @@ Project Echo captures engineering decisions, rejected proposals, postmortem fixe
 - **Database (`backend/schema.sql`)**: **Supabase (PostgreSQL + `pgvector`)** with 3 core tables (`documents`, `memories`, `edges`) and the `match_memories` cosine similarity RPC.
 - **Frontend (`/frontend`)**: React + Vite + Tailwind CSS + Lucide Icons, deployable to **Vercel**.
 - **Core Pipeline (`backend/app/`)**:
-  1. `ingest.py` — Parses `.pdf` (`pypdf`), `.pptx` (`python-pptx`), `.txt`/`.md`/`.csv`, and routes scanned PDFs/images (`.png`, `.jpg`) to the **PaddleOCR API** adapter.
+  1. `ingest.py` — Parses `.pdf` (`pypdf`), `.pptx` (`python-pptx`), `.txt`/`.md`/`.csv`, and runs built-in **Local OCR** (`rapidocr-onnxruntime` + `pypdfium2`) on scanned PDFs and images (`.png`, `.jpg`).
   2. `translator.py` — Detects Indic scripts & code-switched transcripts (Tamil, Hindi, Telugu, Kannada, Malayalam, etc.), translates via **Indic Translator API** (Sarvam AI / Bhashini / Google), and preserves `original_language` + `raw_text`.
   3. `analyzer.py` + `ruleset.py` — **Gemma 4 + LightRAG** dual-level extraction (`Systems`, `Tools`, `People`, `Metrics` + `DECISION`, `REJECTED_DECISION`, `PROBLEM_SOLUTION`, `CONSTRAINT_CHANGE`) with deterministic filtering (`confidence_score >= 0.70`), mandatory citations/dates, and append-only immutability.
   4. `mental_model.py` — Self-Updating Mental Model on ingest (`> 0.72` cosine similarity → `SUPERSEDES` / `INVALIDATES_CONSTRAINT` → `REVOKED_CANDIDATE`) + Proactive **Institutional Déjà Vu Radar** (`/api/deja-vu`) using hybrid scoring (`0.6 * pgvector_similarity + 0.25 * keyword_overlap + 0.15 * graph_edge_boost`).
@@ -55,7 +55,7 @@ Open `http://localhost:5173`.
 ### 2. Backend → Render or Google Cloud Run
 **Render (Docker):**
 - Create a new **Web Service** pointing to `/backend` with runtime **Docker**.
-- Set environment variables from `.env.example` (`SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `PADDLEOCR_API_URL`, `TRANSLATOR_API_URL`, `GEMMA_API_URL`, `EMBEDDING_API_URL`, `CORS_ORIGINS`).
+- Set environment variables from `.env.example` (`SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `TRANSLATOR_API_URL`, `GEMMA_API_URL`, `EMBEDDING_API_URL`, `CORS_ORIGINS`).
 
 **Google Cloud Run:**
 ```bash

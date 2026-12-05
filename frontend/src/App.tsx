@@ -65,11 +65,11 @@ export function App() {
                   Project Echo
                 </h1>
                 <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-                  TRIVORA 2026
+                  Incubation Hub
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Cloud-Hosted Organizational Memory &amp; Institutional Déjà Vu System
+                Cohort Institutional Memory, Mentor Governance Ruleset &amp; Founder Déjà Vu Radar
               </p>
             </div>
           </div>

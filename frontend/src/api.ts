@@ -4,6 +4,7 @@ import type {
   DejaVuResponse,
   GraphResponse,
   IngestResponse,
+  RulesetPolicy,
   SystemStatusResponse,
 } from "./types";
 
@@ -20,6 +21,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getStatus: () => requestJson<SystemStatusResponse>("/api/status"),
+
+  getRuleset: () => requestJson<RulesetPolicy>("/api/ruleset"),
 
   getGraph: () => requestJson<GraphResponse>("/api/graph"),
 

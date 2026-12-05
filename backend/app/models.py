@@ -96,12 +96,27 @@ class MentalModelUpdate(BaseModel):
     similarity: float
 
 
+class RulesetRejection(BaseModel):
+    rule_id: str
+    reason: str
+    candidate_summary: str
+    confidence_score: float
+
+
+class RulesetAuditResult(BaseModel):
+    accepted_count: int
+    rejected_count: int
+    rejections: List[RulesetRejection] = Field(default_factory=list)
+    enforced_rules: List[str] = Field(default_factory=list)
+
+
 class IngestResponse(BaseModel):
     document: DocumentRecord
     pipeline_steps: List[PipelineStepStatus]
     entities: List[ExtractedEntity]
     memories_created: List[MemoryRecord]
     filtered_low_confidence_count: int
+    ruleset_audit: Optional[RulesetAuditResult] = None
     mental_model_updates: List[MentalModelUpdate]
 
 

@@ -93,3 +93,9 @@ AS $$
     ORDER BY m.embedding <=> query_embedding
     LIMIT match_count;
 $$;
+
+-- Supabase API role grants (required for PostgREST / sb_secret_ / service_role access)
+GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON TABLE documents, memories, edges TO postgres, service_role;
+GRANT SELECT, INSERT, UPDATE ON TABLE documents, memories, edges TO authenticated;
+GRANT EXECUTE ON FUNCTION match_memories(vector(768), DOUBLE PRECISION, INT) TO postgres, anon, authenticated, service_role;

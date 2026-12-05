@@ -31,10 +31,19 @@ CONCEPT_CLUSTERS: Dict[str, List[str]] = {
         "redis", "cache", "caching", "ttl", "invalidate", "invalidation",
         "throughput", "latency", "p99", "p95", "memory", "oom", "spike",
     ],
-    "multilingual_ocr": [
+    "fintech_regulatory": [
+        "rbi", "kyc", "ekyc", "digilocker", "account", "aggregator", "aa", "ocen",
+        "underwriting", "credit", "nbfc", "upi", "onboarding", "sandbox", "compliance",
+        "merchant", "bc-agent", "rural", "regulatory",
+    ],
+    "offline_healthtech": [
+        "offline", "sync", "sqlite", "clinic", "patient", "tablet", "idempotent",
+        "duplicate", "queue", "batch", "conflict", "medscan", "health",
+    ],
+    "multilingual_voice": [
         "tamil", "hindi", "telugu", "kannada", "malayalam", "indic", "translate",
-        "translation", "bhashini", "sarvam", "ocr", "paddleocr", "scan",
-        "transcript", "meeting", "voice", "regional",
+        "translation", "bhashini", "sarvam", "ocr", "rapidocr", "scan",
+        "transcript", "meeting", "voice", "regional", "opus", "asr", "3g", "farmer",
     ],
     "auth_security": [
         "auth", "jwt", "oauth", "rbac", "sso", "token", "rotation", "secret",
@@ -128,7 +137,14 @@ class EmbeddingAdapter:
                             else f"{gl_base}/models/{s.EMBEDDING_MODEL_NAME}:embedContent?key={s.EMBEDDING_API_KEY}"
                         )
                         candidates.append(
-                            ("native", native_url, {"content": {"parts": [{"text": text}]}})
+                            (
+                                "native",
+                                native_url,
+                                {
+                                    "content": {"parts": [{"text": text}]},
+                                    "outputDimensionality": s.EMBEDDING_DIM,
+                                },
+                            )
                         )
                         candidates.append(
                             (

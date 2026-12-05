@@ -27,7 +27,7 @@ from .models import (
     SourceType,
 )
 from .rag_chat import answer_grounded_question
-from .ruleset import validate_and_filter_units
+from .ruleset import get_ruleset_policy, validate_and_filter_units
 from .translator import TranslatorAdapter
 
 settings = get_settings()
@@ -83,7 +83,7 @@ async def system_status() -> Dict[str, Any]:
     edges = await store.list_edges()
     connectors = settings.connector_status()
     connectors["supabase"] = {
-        "configured": bool(settings.SUPABASE_URL and settings.SUPABASE_SERVICE_KEY),
+        "configured": bool(settings.SUPABASE_URL and settings.effective_supabase_key),
         "mode": "live" if store.is_live_supabase else "in_memory_stub",
         "warning": store.supabase_warning,
     }
@@ -115,7 +115,7 @@ async def _run_ingestion_pipeline(
     translator = TranslatorAdapter()
     embedder = EmbeddingAdapter()
 
-    # Step 1: Multi-format parse / PaddleOCR
+    # Step 1: Multi-format parse / Local OCR
     ingested = await extract_document_content(
         filename=filename,
         file_bytes=file_bytes,
@@ -152,14 +152,16 @@ async def _run_ingestion_pipeline(
         team_name=doc.team_name,
     )
 
-    # Step 4: Deterministic Ruleset (confidence >= 0.70, mandatory citations & timestamps)
-    valid_memories, filtered_count = validate_and_filter_units(
+    # Step 4: Deterministic Incubation Hub Ruleset (R1-R6)
+    existing_memories = await store.list_memories()
+    valid_memories, filtered_count, ruleset_audit = validate_and_filter_units(
         units=extraction.knowledge_units,
         document_id=doc.id,
         doc_title=doc.title,
         project_name=doc.project_name,
         team_name=doc.team_name,
         memory_date=doc.doc_date,
+        existing_memories=existing_memories,
     )
 
     persisted_memories = []
@@ -190,6 +192,7 @@ async def _run_ingestion_pipeline(
         entities=extraction.entities,
         memories_created=[m.model_copy(update={"embedding": None}) for m in persisted_memories],
         filtered_low_confidence_count=filtered_count,
+        ruleset_audit=ruleset_audit,
         mental_model_updates=updates,
     )
 
@@ -288,6 +291,11 @@ async def get_memory_graph() -> Dict[str, Any]:
             for d in docs
         ],
     }
+
+
+@app.get("/api/ruleset")
+async def get_ruleset() -> Dict[str, Any]:
+    return get_ruleset_policy()
 
 
 @app.post("/api/seed")
