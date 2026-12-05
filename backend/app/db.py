@@ -1,249 +1,259 @@
-"""Supabase (PostgreSQL + pgvector) database adapter with seamless in-memory fallback."""
+"""Persistence: one SQLAlchemy schema that runs on SQLite (local, Vercel /tmp) or Postgres.
+
+Timestamps are stored as UTC ISO-8601 strings (``2026-01-31T09:15:00+00:00``) so they sort
+the same on every backend; JSON columns hold lists and dicts (embeddings included).
+"""
 
 from __future__ import annotations
 
-import json
+import threading
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    Float,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    create_engine,
+    delete,
+    func,
+    insert,
+    select,
+    update,
+)
+from sqlalchemy.engine import Engine
 
 from .config import get_settings
-from .embeddings import cosine_similarity
-from .models import DocumentRecord, EdgeRecord, MemoryRecord, MemoryStatus
+
+metadata = MetaData()
+
+users = Table(
+    "users", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("username", String(64), unique=True, nullable=False),
+    Column("full_name", String(200), nullable=False),
+    Column("email", String(200), default=""),
+    Column("role", String(20), nullable=False),  # admin | analyst | learner
+    Column("password_hash", String(200), nullable=False),
+    Column("active", Boolean, default=True),
+    Column("failed_attempts", Integer, default=0),
+    Column("locked_until", String(40), nullable=True),
+    Column("created_at", String(40), nullable=False),
+    Column("last_login", String(40), nullable=True),
+    Column("prefs", JSON, default=dict),
+)
+
+signins = Table(
+    "signins", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("username", String(64), nullable=False),
+    Column("at", String(40), nullable=False),
+    Column("success", Boolean, nullable=False),
+    Column("workspace", String(20), default=""),
+    Column("detail", String(200), default=""),
+)
+
+documents = Table(
+    "documents", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("title", String(400), nullable=False),
+    Column("source_type", String(20), nullable=False),
+    Column("filename", String(400), default=""),
+    Column("project_name", String(200), nullable=False),  # = Space
+    Column("team_name", String(200), nullable=False),      # = mentor pod / track
+    Column("author", String(200), default="Unknown"),
+    Column("original_language", String(20), default="en"),
+    Column("raw_text", Text, nullable=False),
+    Column("translated_text", Text, nullable=False),
+    Column("doc_date", String(40), nullable=False),
+    Column("created_at", String(40), nullable=False),
+    Column("uploaded_by", String(64), default="system"),
+    Column("run_id", String(36), nullable=True),
+    Column("stage", String(30), default="Completed"),
+    Column("entities", JSON, default=list),
+)
+
+memories = Table(
+    "memories", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("document_id", String(36), nullable=False),
+    Column("memory_type", String(30), nullable=False),
+    Column("summary", Text, nullable=False),
+    Column("rationale_or_constraint", Text, nullable=False),
+    Column("status", String(30), default="ACTIVE"),
+    Column("project_name", String(200), nullable=False),
+    Column("team_name", String(200), nullable=False),
+    Column("memory_date", String(40), nullable=False),
+    Column("confidence_score", Float, nullable=False),
+    Column("verified", Boolean, default=False),
+    Column("embedding", JSON, nullable=True),
+    Column("embed_signature", String(120), default=""),
+    Column("phrases", JSON, default=list),  # HippoRAG phrase nodes this memory mentions
+    Column("created_at", String(40), nullable=False),
+)
+
+edges = Table(
+    "edges", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("source_memory_id", String(36), nullable=False),
+    Column("target_memory_id", String(36), nullable=False),
+    Column("relation_type", String(40), nullable=False),
+    Column("reasoning", Text, nullable=False),
+    Column("created_at", String(40), nullable=False),
+    Column("confirmed_by", String(64), default=""),
+    Column("proposal_id", String(36), nullable=True),
+)
+
+# Review queue: nothing the engine proposes changes the memory graph until a person decides.
+proposals = Table(
+    "proposals", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("ref", String(20), nullable=False),
+    Column("kind", String(20), nullable=False),  # evolution | memory
+    Column("trigger", String(30), nullable=False),  # supersede | invalidate | solves | thin_evidence
+    Column("source_memory_id", String(36), nullable=False),
+    Column("target_memory_id", String(36), nullable=True),
+    Column("relation_type", String(40), nullable=True),
+    Column("target_new_status", String(30), nullable=True),
+    Column("reasoning", Text, default=""),
+    Column("score", Float, default=0.0),
+    Column("engine", String(30), default="heuristic"),
+    Column("state", String(20), default="open"),  # open | need_info | confirmed | rejected
+    Column("created_at", String(40), nullable=False),
+    Column("run_id", String(36), nullable=True),
+)
+
+decisions = Table(
+    "decisions", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("proposal_id", String(36), nullable=False),
+    Column("decision", String(20), nullable=False),  # confirm | reject | need_info
+    Column("note", Text, default=""),
+    Column("decided_by", String(64), nullable=False),
+    Column("decided_at", String(40), nullable=False),
+    Column("engine_said", String(60), default=""),
+    Column("overturned", Boolean, default=False),
+    Column("standing", Boolean, default=True),
+)
+
+runs = Table(
+    "runs", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("experiment", String(60), nullable=False),  # ingestion | retrieval | evaluation | maintenance
+    Column("name", String(300), nullable=False),
+    Column("status", String(20), nullable=False),  # RUNNING | FINISHED | FAILED
+    Column("started_at", String(40), nullable=False),
+    Column("ended_at", String(40), nullable=True),
+    Column("duration_ms", Integer, default=0),
+    Column("user", String(64), default="system"),
+    Column("params", JSON, default=dict),
+    Column("metrics", JSON, default=dict),
+    Column("tags", JSON, default=dict),
+    Column("steps", JSON, default=list),
+    Column("mlflow_run_id", String(64), default=""),
+    Column("mlflow_status", String(200), default=""),
+)
+
+audit = Table(
+    "audit", metadata,
+    Column("seq", Integer, primary_key=True),
+    Column("at", String(40), nullable=False),
+    Column("username", String(64), nullable=False),
+    Column("role", String(20), nullable=False),
+    Column("action", String(80), nullable=False),
+    Column("object", String(300), default=""),
+    Column("prev_value", Text, default=""),
+    Column("new_value", Text, default=""),
+    Column("result", String(20), default="Success"),
+    Column("prev_hash", String(64), nullable=False),
+    Column("hash", String(64), nullable=False),
+)
+
+syslog = Table(
+    "syslog", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("at", String(40), nullable=False),
+    Column("level", String(10), nullable=False),
+    Column("source", String(40), nullable=False),
+    Column("message", Text, nullable=False),
+)
+
+app_settings = Table(
+    "app_settings", metadata,
+    Column("key", String(80), primary_key=True),
+    Column("value", JSON, nullable=False),
+)
+
+courses = Table(
+    "courses", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("title", String(300), nullable=False),
+    Column("description", Text, default=""),
+    Column("space", String(200), nullable=True),
+    Column("lessons", JSON, default=list),  # [{id, title, memory_ids, document_id}]
+    Column("created_by", String(64), default="system"),
+    Column("created_at", String(40), nullable=False),
+)
+
+progress = Table(
+    "progress", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("username", String(64), nullable=False),
+    Column("course_id", String(36), nullable=False),
+    Column("lesson_id", String(60), nullable=False),
+    Column("completed_at", String(40), nullable=False),
+    Column("correct", Boolean, nullable=True),
+)
+
+ALL_TABLES = [users, signins, documents, memories, edges, proposals, decisions, runs,
+              audit, syslog, app_settings, courses, progress]
+
+_engine: Optional[Engine] = None
+_lock = threading.Lock()
 
 
-def _parse_memory_row(
-    row: Dict[str, Any],
-    doc: Optional[DocumentRecord] = None,
-) -> MemoryRecord:
-    """Normalize Supabase PostgREST row (including stringified pgvector embeddings)."""
-    data = dict(row)
-    emb = data.get("embedding")
-    if isinstance(emb, str):
-        try:
-            data["embedding"] = [float(x) for x in json.loads(emb)]
-        except Exception:
-            data["embedding"] = None
-    if doc is not None:
-        data["doc_title"] = doc.title
-        data["original_language"] = doc.original_language
-    return MemoryRecord(**data)
+def get_engine() -> Engine:
+    global _engine
+    with _lock:
+        if _engine is None:
+            url = get_settings().database_url
+            kwargs: Dict[str, Any] = {"future": True, "pool_pre_ping": True}
+            if url.startswith("sqlite"):
+                kwargs["connect_args"] = {"check_same_thread": False}
+            _engine = create_engine(url, **kwargs)
+            metadata.create_all(_engine)
+        return _engine
 
 
-class MemoryStore:
-    """Repository backed by Supabase (PostgreSQL + pgvector) or an in-memory store when unconfigured."""
-
-    def __init__(self) -> None:
-        self.settings = get_settings()
-        self._supabase_client: Any = None
-        self._use_supabase = False
-        self.supabase_warning: Optional[str] = None
-
-        supabase_key = self.settings.effective_supabase_key
-        if self.settings.SUPABASE_URL and supabase_key:
-            try:
-                from supabase import create_client
-
-                client = create_client(
-                    self.settings.SUPABASE_URL,
-                    supabase_key,
-                )
-                # Verify schema.sql tables & grants are ready before enabling live mode
-                client.table("documents").select("id").limit(1).execute()
-                self._supabase_client = client
-                self._use_supabase = True
-            except Exception as exc:
-                self._use_supabase = False
-                self.supabase_warning = (
-                    f"Supabase connected, but schema/permissions are not ready yet ({exc}). "
-                    "Run backend/schema.sql (including GRANTs) in Supabase SQL Editor; using in-memory store for now."
-                )
-
-        # In-memory fallback tables matching schema.sql 1:1
-        self._documents: Dict[str, DocumentRecord] = {}
-        self._memories: Dict[str, MemoryRecord] = {}
-        self._edges: Dict[str, EdgeRecord] = {}
-
-    @property
-    def is_live_supabase(self) -> bool:
-        return self._use_supabase and self._supabase_client is not None
-
-    async def insert_document(self, doc: DocumentRecord) -> DocumentRecord:
-        if self.is_live_supabase:
-            payload = {
-                "id": doc.id,
-                "title": doc.title,
-                "source_type": doc.source_type,
-                "project_name": doc.project_name,
-                "team_name": doc.team_name,
-                "author": doc.author,
-                "original_language": doc.original_language,
-                "raw_text": doc.raw_text,
-                "translated_text": doc.translated_text,
-                "doc_date": doc.doc_date.isoformat(),
-                "created_at": doc.created_at.isoformat(),
-            }
-            self._supabase_client.table("documents").insert(payload).execute()
-            return doc
-
-        self._documents[doc.id] = doc
-        return doc
-
-    async def insert_memory(self, mem: MemoryRecord) -> MemoryRecord:
-        if self.is_live_supabase:
-            payload = {
-                "id": mem.id,
-                "document_id": mem.document_id,
-                "memory_type": mem.memory_type,
-                "summary": mem.summary,
-                "rationale_or_constraint": mem.rationale_or_constraint,
-                "status": mem.status,
-                "project_name": mem.project_name,
-                "team_name": mem.team_name,
-                "memory_date": mem.memory_date.isoformat(),
-                "confidence_score": mem.confidence_score,
-                "embedding": mem.embedding,
-            }
-            self._supabase_client.table("memories").insert(payload).execute()
-            return mem
-
-        self._memories[mem.id] = mem
-        return mem
-
-    async def update_memory_status(self, memory_id: str, new_status: MemoryStatus) -> Optional[MemoryRecord]:
-        """Historical memories are never deleted—only transitioned to SUPERSEDED or REVOKED_CANDIDATE."""
-        if self.is_live_supabase:
-            self._supabase_client.table("memories").update({"status": new_status}).eq("id", memory_id).execute()
-            return await self.get_memory(memory_id)
-
-        mem = self._memories.get(memory_id)
-        if mem:
-            updated = mem.model_copy(update={"status": new_status})
-            self._memories[memory_id] = updated
-            return updated
-        return None
-
-    async def insert_edge(self, edge: EdgeRecord) -> EdgeRecord:
-        if self.is_live_supabase:
-            payload = {
-                "id": edge.id,
-                "source_memory_id": edge.source_memory_id,
-                "target_memory_id": edge.target_memory_id,
-                "relation_type": edge.relation_type,
-                "reasoning": edge.reasoning,
-                "created_at": edge.created_at.isoformat(),
-            }
-            self._supabase_client.table("edges").insert(payload).execute()
-            return edge
-
-        self._edges[edge.id] = edge
-        return edge
-
-    async def get_document(self, document_id: str) -> Optional[DocumentRecord]:
-        if self.is_live_supabase:
-            res = self._supabase_client.table("documents").select("*").eq("id", document_id).limit(1).execute()
-            if res.data:
-                return DocumentRecord(**res.data[0])
-            return None
-        return self._documents.get(document_id)
-
-    async def list_documents(self) -> List[DocumentRecord]:
-        if self.is_live_supabase:
-            res = self._supabase_client.table("documents").select("*").order("doc_date", desc=True).execute()
-            return [DocumentRecord(**row) for row in (res.data or [])]
-        return sorted(self._documents.values(), key=lambda d: d.doc_date, reverse=True)
-
-    async def get_memory(self, memory_id: str) -> Optional[MemoryRecord]:
-        if self.is_live_supabase:
-            res = self._supabase_client.table("memories").select("*").eq("id", memory_id).limit(1).execute()
-            if res.data:
-                row = res.data[0]
-                doc = await self.get_document(row["document_id"])
-                return _parse_memory_row(row, doc)
-            return None
-        mem = self._memories.get(memory_id)
-        if mem:
-            doc = self._documents.get(mem.document_id)
-            return mem.model_copy(
-                update={
-                    "doc_title": doc.title if doc else None,
-                    "original_language": doc.original_language if doc else None,
-                }
-            )
-        return None
-
-    async def list_memories(self) -> List[MemoryRecord]:
-        if self.is_live_supabase:
-            docs = {d.id: d for d in await self.list_documents()}
-            res = self._supabase_client.table("memories").select("*").order("memory_date", desc=True).execute()
-            return [_parse_memory_row(row, docs.get(row["document_id"])) for row in (res.data or [])]
-
-        results = []
-        for mem in sorted(self._memories.values(), key=lambda m: m.memory_date, reverse=True):
-            doc = self._documents.get(mem.document_id)
-            results.append(
-                mem.model_copy(
-                    update={
-                        "doc_title": doc.title if doc else None,
-                        "original_language": doc.original_language if doc else None,
-                    }
-                )
-            )
-        return results
-
-    async def list_edges(self) -> List[EdgeRecord]:
-        if self.is_live_supabase:
-            res = self._supabase_client.table("edges").select("*").order("created_at", desc=True).execute()
-            return [EdgeRecord(**row) for row in (res.data or [])]
-        return sorted(self._edges.values(), key=lambda e: e.created_at, reverse=True)
-
-    async def get_edges_for_memory(self, memory_id: str) -> List[EdgeRecord]:
-        edges = await self.list_edges()
-        return [e for e in edges if e.source_memory_id == memory_id or e.target_memory_id == memory_id]
-
-    async def match_memories(
-        self,
-        query_embedding: List[float],
-        match_threshold: float = 0.50,
-        match_count: int = 15,
-    ) -> List[MemoryRecord]:
-        """Vector similarity search via Supabase pgvector RPC or exact in-memory cosine similarity."""
-        if self.is_live_supabase:
-            docs = {d.id: d for d in await self.list_documents()}
-            res = self._supabase_client.rpc(
-                "match_memories",
-                {
-                    "query_embedding": query_embedding,
-                    "match_threshold": match_threshold,
-                    "match_count": match_count,
-                },
-            ).execute()
-            return [_parse_memory_row(row, docs.get(row["document_id"])) for row in (res.data or [])]
-
-        scored: List[MemoryRecord] = []
-        for mem in await self.list_memories():
-            if not mem.embedding:
-                continue
-            sim = cosine_similarity(query_embedding, mem.embedding)
-            if sim >= match_threshold:
-                scored.append(mem.model_copy(update={"similarity": round(sim, 4)}))
-        scored.sort(key=lambda m: m.similarity or 0.0, reverse=True)
-        return scored[:match_count]
-
-    async def count_documents(self) -> int:
-        if self.is_live_supabase:
-            res = self._supabase_client.table("documents").select("id", count="exact").execute()
-            return res.count or 0
-        return len(self._documents)
-
-    async def clear_in_memory(self) -> None:
-        if not self.is_live_supabase:
-            self._documents.clear()
-            self._memories.clear()
-            self._edges.clear()
+def reset_engine_for_tests(url: str) -> Engine:
+    global _engine
+    with _lock:
+        _engine = create_engine(url, future=True, connect_args={"check_same_thread": False})
+        metadata.create_all(_engine)
+        return _engine
 
 
-def new_uuid() -> str:
+def backend_label() -> str:
+    url = get_settings().database_url
+    if url.startswith("sqlite"):
+        return "SQLite · " + url.split("///", 1)[-1]
+    if "supabase" in url:
+        return "PostgreSQL · Supabase"
+    if "neon" in url:
+        return "PostgreSQL · Neon"
+    return "PostgreSQL"
+
+
+# ---- small helpers --------------------------------------------------------
+
+def new_id() -> str:
     return str(uuid.uuid4())
 
 
@@ -251,11 +261,68 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-_store_instance: Optional[MemoryStore] = None
+def iso(dt: Optional[datetime] = None) -> str:
+    dt = dt or utc_now()
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def get_store() -> MemoryStore:
-    global _store_instance
-    if _store_instance is None:
-        _store_instance = MemoryStore()
-    return _store_instance
+def parse_iso(value: str) -> datetime:
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def rows(stmt) -> List[Dict[str, Any]]:
+    with get_engine().connect() as conn:
+        return [dict(r._mapping) for r in conn.execute(stmt)]
+
+
+def one(stmt) -> Optional[Dict[str, Any]]:
+    with get_engine().connect() as conn:
+        r = conn.execute(stmt).first()
+        return dict(r._mapping) if r else None
+
+
+def scalar(stmt) -> Any:
+    with get_engine().connect() as conn:
+        return conn.execute(stmt).scalar()
+
+
+def execute(stmt) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(stmt)
+
+
+def insert_row(table: Table, values: Dict[str, Any]) -> Dict[str, Any]:
+    execute(insert(table).values(**values))
+    return values
+
+
+def insert_many(table: Table, values: Iterable[Dict[str, Any]]) -> None:
+    vals = list(values)
+    if vals:
+        with get_engine().begin() as conn:
+            conn.execute(insert(table), vals)
+
+
+def count(table: Table, *where) -> int:
+    stmt = select(func.count()).select_from(table)
+    for w in where:
+        stmt = stmt.where(w)
+    return int(scalar(stmt) or 0)
+
+
+def wipe_all() -> None:
+    with get_engine().begin() as conn:
+        for t in reversed(ALL_TABLES):
+            conn.execute(delete(t))
+
+
+__all__ = [
+    "users", "signins", "documents", "memories", "edges", "proposals", "decisions", "runs",
+    "audit", "syslog", "app_settings", "courses", "progress",
+    "get_engine", "new_id", "utc_now", "iso", "parse_iso", "rows", "one", "scalar", "execute",
+    "insert_row", "insert_many", "count", "wipe_all", "select", "update", "delete", "insert",
+    "backend_label", "func",
+]

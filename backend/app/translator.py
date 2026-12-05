@@ -129,7 +129,7 @@ class TranslatorAdapter:
     def __init__(self) -> None:
         self.settings = get_settings()
 
-    async def translate_to_english(self, raw_text: str) -> TranslationResult:
+    def translate_to_english(self, raw_text: str) -> TranslationResult:
         lang = detect_language(raw_text)
         if lang == "en":
             return TranslationResult(
@@ -156,9 +156,9 @@ class TranslatorAdapter:
                 }:
                     url = "https://api.sarvam.ai/translate"
 
-                async with httpx.AsyncClient(timeout=30.0) as client:
+                with httpx.Client(timeout=30.0) as client:
                     if s.TRANSLATOR_PROVIDER == "sarvam":
-                        resp = await client.post(
+                        resp = client.post(
                             url,
                             headers={
                                 "api-subscription-key": s.TRANSLATOR_API_KEY,
@@ -177,7 +177,7 @@ class TranslatorAdapter:
                         translated = data.get("translated_text") or data.get("output") or raw_text
 
                     elif s.TRANSLATOR_PROVIDER == "google":
-                        resp = await client.post(
+                        resp = client.post(
                             url,
                             params={"key": s.TRANSLATOR_API_KEY},
                             json={"q": raw_text, "source": base_lang, "target": "en", "format": "text"},
@@ -191,7 +191,7 @@ class TranslatorAdapter:
                         headers = {"Authorization": s.TRANSLATOR_API_KEY, "Content-Type": "application/json"}
                         if s.TRANSLATOR_USER_ID:
                             headers["userID"] = s.TRANSLATOR_USER_ID
-                        resp = await client.post(
+                        resp = client.post(
                             url,
                             headers=headers,
                             json={"text": raw_text, "source_language": base_lang, "target_language": "en"},

@@ -17,7 +17,7 @@ from .models import (
     PipelineStepStatus,
 )
 
-LIGHTRAG_JSON_SCHEMA_PROMPT = """You are Project Echo's Incubation Hub Institutional Memory Extractor using LightRAG dual-level extraction.
+LIGHTRAG_JSON_SCHEMA_PROMPT = """You are TRIVORA's Incubation Hub institutional-memory extractor (dual-level: entities + knowledge units).
 Analyze the provided startup pitch note, mentor review, postmortem, or cohort transcript and extract:
 1. "entities": Low-level entities across categories ONLY from ["Systems", "Tools", "People", "Metrics"].
 2. "knowledge_units": High-level incubation hub memory units across types ONLY from ["DECISION", "REJECTED_DECISION", "PROBLEM_SOLUTION", "CONSTRAINT_CHANGE"].
@@ -45,8 +45,8 @@ class GemmaClient:
     def is_configured(self) -> bool:
         return bool(self.settings.GEMMA_API_URL and self.settings.GEMMA_API_KEY)
 
-    async def generate_json(self, system_prompt: str, user_prompt: str) -> Optional[Dict[str, Any]]:
-        text = await self.generate_text(system_prompt, user_prompt, json_mode=True)
+    def generate_json(self, system_prompt: str, user_prompt: str) -> Optional[Dict[str, Any]]:
+        text = self.generate_text(system_prompt, user_prompt, json_mode=True)
         if not text:
             return None
         cleaned = text.strip()
@@ -64,7 +64,7 @@ class GemmaClient:
                     return None
         return None
 
-    async def generate_text(
+    def generate_text(
         self,
         system_prompt: str,
         user_prompt: str,
@@ -82,7 +82,7 @@ class GemmaClient:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=45.0) as client:
+            with httpx.Client(timeout=45.0) as client:
                 if s.GEMMA_PROVIDER == "google_ai_studio" or is_bare_google:
                     # Try OpenAI-compatible Google AI Studio endpoint first if configured as openai_compatible,
                     # otherwise use native generateContent (supporting both generativelanguage and aiplatform AQ. keys).
@@ -149,7 +149,7 @@ class GemmaClient:
                                 if kind == "openai"
                                 else {"Content-Type": "application/json"}
                             )
-                            resp = await client.post(url, headers=headers, json=body)
+                            resp = client.post(url, headers=headers, json=body)
                             if resp.status_code >= 400:
                                 continue
                             data = resp.json()
@@ -172,7 +172,7 @@ class GemmaClient:
                 if json_mode:
                     payload_oai["response_format"] = {"type": "json_object"}
 
-                resp = await client.post(
+                resp = client.post(
                     base_url,
                     headers={
                         "Authorization": f"Bearer {s.GEMMA_API_KEY}",
@@ -226,70 +226,72 @@ def _heuristic_extract_entities(text: str) -> List[ExtractedEntity]:
     return entities[:16]
 
 
+_CAUSAL_SEPARATORS = [
+    " because ", " due to ", " since ", " as a result of ", " after ", " so that ",
+    " given that ", " owing to ", " as ", " — ", " - ", "; ",
+]
+
+
 def _split_rationale(sentence: str) -> tuple[str, str]:
-    """Split a statement into (summary, rationale_or_constraint) around causal connectors."""
-    for sep in [" because ", " due to ", " since ", " as it ", " — ", " - "]:
-        idx = sentence.lower().find(sep)
+    """Split a statement into (summary, rationale_or_constraint) around a causal connector."""
+    low = sentence.lower()
+    for sep in _CAUSAL_SEPARATORS:
+        idx = low.find(sep)
         if idx > 15:
-            left = sentence[:idx].strip(" .")
-            right = sentence[idx + len(sep) :].strip(" .")
-            return left, f"{sep.strip().capitalize()}: {right}" if sep.strip() in {"because", "due to", "since"} else right
-    return sentence.strip(), "Captured directly from engineering artifact context."
+            left = sentence[:idx].strip(" .,")
+            right = sentence[idx + len(sep):].strip(" .")
+            if len(right) >= 8:
+                return left, right[0].upper() + right[1:]
+    return sentence.strip(" ."), ""
+
+
+_TYPE_CUES = [
+    ("REJECTED_DECISION", 0.91, ["rejected", "ruled out", "do not use", "did not adopt", "avoid", "dropped",
+                                 "declined", "turned down", "not pursue", "shelved", "parked"]),
+    ("CONSTRAINT_CHANGE", 0.89, ["migrated", "offloaded", "replaced", "removed the", "now supports", "constraint",
+                                 "eliminated", "went live", "is now available", "now allows", "lifted", "waived",
+                                 "regulation changed", "new guideline", "unlocked", "no longer"]),
+    ("PROBLEM_SOLUTION", 0.87, ["fixed", "solved", "resolved", "workaround", "mitigated", "root cause",
+                                "solution", "postmortem", "recovered"]),
+    ("DECISION", 0.88, ["decided", "adopted", "selected", "chose", "standardized", "decision:", "will use",
+                        "agreed to", "approved", "committed to", "pivoted", "moving to"]),
+]
 
 
 def _heuristic_extract_units(text: str) -> List[ExtractedKnowledgeUnit]:
-    """Deterministic dual-level fallback when Gemma 4 API key is not configured."""
+    """Deterministic extraction used when no LLM is configured.
+
+    A unit's rationale is the causal clause of its own sentence or, failing that, the
+    sentence that follows it. A unit with no rationale is still returned with an empty
+    one, so ruleset R3 rejects it visibly instead of a placeholder sneaking through.
+    """
     units: List[ExtractedKnowledgeUnit] = []
-    # Split by newlines and sentence boundaries
-    raw_lines = [line.strip() for line in re.split(r"[\n]+|(?<=[.!?])\s+", text) if len(line.strip()) > 22]
+    # Re-join lines that were hard-wrapped mid-sentence (next line starts lower-case).
+    text = re.sub(r"(?<![.!?:;])[ \t]*\n[ \t]*(?=[a-z(])", " ", text)
+    sentences = [s.strip() for s in re.split(r"[\n]+|(?<=[.!?])\s+", text) if len(s.strip()) > 22]
 
-    for line in raw_lines:
+    for i, line in enumerate(sentences):
         low = line.lower()
-        clean_line = re.sub(r"^(?:decision|rejected|problem|solution|constraint(?:\s+change)?)\s*:\s*", "", line, flags=re.I).strip()
+        clean = re.sub(r"^(?:decision|rejected|problem|solution|constraint(?:\s+change)?|update)\s*:\s*",
+                       "", line, flags=re.I).strip()
+        for mtype, conf, cues in _TYPE_CUES:
+            if any(k in low for k in cues):
+                summary, rationale = _split_rationale(clean)
+                if not rationale and i + 1 < len(sentences):
+                    nxt = sentences[i + 1]
+                    if not any(k in nxt.lower() for _, _, cs in _TYPE_CUES for k in cs):
+                        rationale = nxt.strip()
+                        conf -= 0.06
+                units.append(ExtractedKnowledgeUnit(
+                    memory_type=mtype, summary=summary[:300],
+                    rationale_or_constraint=rationale[:500], confidence_score=round(conf, 2),
+                ))
+                break
 
-        mtype: Optional[MemoryType] = None
-        conf = 0.84
-
-        if any(k in low for k in ["rejected", "ruled out", "do not use", "did not adopt", "avoid", "dropped"]):
-            mtype = "REJECTED_DECISION"
-            conf = 0.91
-        elif any(k in low for k in ["migrated", "offloaded", "replaced", "removed the", "now supports", "constraint", "eliminated", "streaming pipeline"]):
-            mtype = "CONSTRAINT_CHANGE"
-            conf = 0.89
-        elif any(k in low for k in ["fixed", "solved", "resolved", "workaround", "mitigated", "root cause", "solution"]):
-            mtype = "PROBLEM_SOLUTION"
-            conf = 0.87
-        elif any(k in low for k in ["decided", "adopted", "selected", "chose", "standardized", "decision:", "will use"]):
-            mtype = "DECISION"
-            conf = 0.88
-
-        if mtype:
-            summary, rationale = _split_rationale(clean_line)
-            units.append(
-                ExtractedKnowledgeUnit(
-                    memory_type=mtype,
-                    summary=summary,
-                    rationale_or_constraint=rationale,
-                    confidence_score=conf,
-                )
-            )
-
-    # Guarantee at least one structured unit if document has substantial technical text
-    if not units and len(text.strip()) > 40:
-        first_chunk = text.strip().split("\n")[0][:240]
-        units.append(
-            ExtractedKnowledgeUnit(
-                memory_type="DECISION",
-                summary=first_chunk,
-                rationale_or_constraint="Documented engineering record requiring institutional tracking.",
-                confidence_score=0.76,
-            )
-        )
-
-    return units[:8]
+    return units[:10]
 
 
-async def analyze_document_dual_level(
+def analyze_document_dual_level(
     translated_text: str,
     title: str,
     project_name: str,
@@ -303,7 +305,7 @@ async def analyze_document_dual_level(
     )
 
     if gemma.is_configured:
-        raw_json = await gemma.generate_json(LIGHTRAG_JSON_SCHEMA_PROMPT, user_prompt)
+        raw_json = gemma.generate_json(LIGHTRAG_JSON_SCHEMA_PROMPT, user_prompt)
         if raw_json and isinstance(raw_json.get("knowledge_units"), list):
             entities: List[ExtractedEntity] = []
             for ent in raw_json.get("entities", []):
@@ -324,30 +326,30 @@ async def analyze_document_dual_level(
                     DualLevelExtractionResult(
                         entities=entities,
                         knowledge_units=units,
-                        analyzer_mode="gemma4",
+                        analyzer_mode="llm",
                     ),
                     PipelineStepStatus(
-                        step="Gemma 4 + LightRAG",
+                        step="Extract",
                         status="completed",
-                        detail=f"Extracted {len(entities)} entities and {len(units)} knowledge units via Gemma 4.",
+                        detail=f"Extracted {len(entities)} entities and {len(units)} knowledge units via Gemma.",
                     ),
                 )
 
     entities = _heuristic_extract_entities(translated_text)
     units = _heuristic_extract_units(translated_text)
     mode_detail = (
-        "Gemma 4 API unavailable/returned invalid JSON; used deterministic LightRAG fallback."
+        "Gemma did not answer with valid JSON; deterministic cue-based extraction used instead."
         if gemma.is_configured
-        else "Used deterministic LightRAG extraction stub (configure GEMMA_API_URL/KEY for live Gemma 4)."
+        else "No LLM configured; deterministic cue-based extraction (set GEMMA_API_URL/KEY for Gemma)."
     )
     return (
         DualLevelExtractionResult(
             entities=entities,
             knowledge_units=units,
-            analyzer_mode="stub",
+            analyzer_mode="heuristic",
         ),
         PipelineStepStatus(
-            step="Gemma 4 + LightRAG",
+            step="Extract",
             status="stubbed",
             detail=f"{mode_detail} Extracted {len(entities)} entities and {len(units)} candidate units.",
         ),

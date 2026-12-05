@@ -1,0 +1,5 @@
+# Optional: OCR for scanned PDFs and images (Python <= 3.12; too large for Vercel functions)
+-r requirements.txt
+rapidocr-onnxruntime==1.4.4
+pypdfium2>=4.30.0
+Pillow>=10.0.0

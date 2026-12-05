@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
+
 import csv
 import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
-import numpy as np
-from PIL import Image
 from pypdf import PdfReader
 from pptx import Presentation
 
@@ -29,6 +27,15 @@ class LocalOCREngine:
 
     _engine = None
 
+    @staticmethod
+    def available() -> bool:
+        try:
+            import rapidocr_onnxruntime  # noqa: F401
+            import pypdfium2  # noqa: F401
+            return True
+        except Exception:
+            return False
+
     @classmethod
     def _get_engine(cls):
         if cls._engine is None:
@@ -38,8 +45,10 @@ class LocalOCREngine:
         return cls._engine
 
     @classmethod
-    def _ocr_pil_image(cls, pil_img: Image.Image) -> List[str]:
+    def _ocr_pil_image(cls, pil_img) -> List[str]:
         rgb = pil_img.convert("RGB")
+        import numpy as np
+
         arr = np.array(rgb)
         engine = cls._get_engine()
         result, _ = engine(arr)
@@ -49,6 +58,8 @@ class LocalOCREngine:
 
     @classmethod
     def _extract_image_sync(cls, file_bytes: bytes) -> str:
+        from PIL import Image
+
         img = Image.open(io.BytesIO(file_bytes))
         lines = cls._ocr_pil_image(img)
         return "\n".join(lines).strip()
@@ -71,29 +82,38 @@ class LocalOCREngine:
 
         return "\n\n".join(page_texts).strip(), total_pages
 
-    async def extract_image_text(self, file_bytes: bytes, filename: str) -> tuple[str, PipelineStepStatus]:
-        extracted = await asyncio.to_thread(self._extract_image_sync, file_bytes)
+    def extract_image_text(self, file_bytes: bytes, filename: str) -> tuple[str, PipelineStepStatus]:
+        extracted = self._extract_image_sync(file_bytes)
         if not extracted:
             return "", PipelineStepStatus(
-                step="Local OCR",
+                step="OCR",
                 status="completed",
                 detail=f"Scanned image '{filename}' processed with Local OCR; no readable text detected.",
             )
         return extracted, PipelineStepStatus(
-            step="Local OCR",
+            step="OCR",
             status="completed",
             detail=f"Extracted {len(extracted)} chars from '{filename}' via Local OCR.",
         )
 
-    async def extract_scanned_pdf_text(
+    def extract_scanned_pdf_text(
         self, file_bytes: bytes, filename: str
     ) -> tuple[str, PipelineStepStatus]:
-        extracted, pages = await asyncio.to_thread(self._extract_scanned_pdf_sync, file_bytes)
+        extracted, pages = self._extract_scanned_pdf_sync(file_bytes)
         return extracted, PipelineStepStatus(
-            step="Local OCR",
+            step="OCR",
             status="completed",
             detail=f"Rendered {pages} scanned PDF page(s) of '{filename}' and extracted {len(extracted)} chars via Local OCR.",
         )
+
+
+def _ocr_unavailable(filename: str) -> PipelineStepStatus:
+    return PipelineStepStatus(
+        step="OCR",
+        status="unavailable",
+        detail=(f"'{filename}' needs OCR, but the OCR engine (rapidocr-onnxruntime) is not installed on this host. "
+                "Upload a digital PDF, or run the backend with requirements-ocr.txt."),
+    )
 
 
 def _extract_pdf_text(file_bytes: bytes) -> tuple[str, bool]:
@@ -141,7 +161,7 @@ def _extract_csv_text(file_bytes: bytes) -> str:
     return "\n".join(rows)
 
 
-async def extract_document_content(
+def extract_document_content(
     filename: str,
     file_bytes: Optional[bytes] = None,
     raw_text_override: Optional[str] = None,
@@ -154,7 +174,7 @@ async def extract_document_content(
             raw_text=raw_text_override.strip(),
             source_type=stype,
             ocr_step=PipelineStepStatus(
-                step="Local OCR",
+                step="OCR",
                 status="skipped",
                 detail="Text/transcript payload provided directly; OCR not required.",
             ),
@@ -165,20 +185,24 @@ async def extract_document_content(
     ocr = LocalOCREngine()
 
     if ext in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff"}:
-        text, step = await ocr.extract_image_text(file_bytes, filename)
+        if not LocalOCREngine.available():
+            return IngestedContent(raw_text="", source_type="scan", ocr_step=_ocr_unavailable(filename))
+        text, step = ocr.extract_image_text(file_bytes, filename)
         return IngestedContent(raw_text=text, source_type="scan", ocr_step=step)
 
     if ext == ".pdf":
         text, looks_scanned = _extract_pdf_text(file_bytes)
+        if looks_scanned and not LocalOCREngine.available():
+            return IngestedContent(raw_text=text, source_type="scan", ocr_step=_ocr_unavailable(filename))
         if looks_scanned:
-            ocr_text, step = await ocr.extract_scanned_pdf_text(file_bytes, filename)
+            ocr_text, step = ocr.extract_scanned_pdf_text(file_bytes, filename)
             final_text = ocr_text if len(ocr_text) >= len(text) else text
             return IngestedContent(raw_text=final_text, source_type="scan", ocr_step=step)
         return IngestedContent(
             raw_text=text,
             source_type="pdf",
             ocr_step=PipelineStepStatus(
-                step="Local OCR",
+                step="OCR",
                 status="skipped",
                 detail=f"Digital PDF parsed with pypdf ({len(text)} chars).",
             ),
@@ -190,7 +214,7 @@ async def extract_document_content(
             raw_text=text,
             source_type="pptx",
             ocr_step=PipelineStepStatus(
-                step="Local OCR",
+                step="OCR",
                 status="skipped",
                 detail=f"PowerPoint parsed with python-pptx ({len(text)} chars).",
             ),
@@ -202,7 +226,7 @@ async def extract_document_content(
             raw_text=text,
             source_type="text",
             ocr_step=PipelineStepStatus(
-                step="Local OCR",
+                step="OCR",
                 status="skipped",
                 detail=f"CSV parsed ({len(text)} chars).",
             ),
@@ -215,7 +239,7 @@ async def extract_document_content(
         raw_text=text,
         source_type=inferred_type,
         ocr_step=PipelineStepStatus(
-            step="Local OCR",
+            step="OCR",
             status="skipped",
             detail=f"Plain text/markdown parsed ({len(text)} chars).",
         ),

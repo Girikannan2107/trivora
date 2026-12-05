@@ -1,75 +1,80 @@
-# Project Echo (TRIVORA 2026)
-**Cloud-Hosted Organizational Memory & Institutional Déjà Vu System**
+# TRIVORA — Incubation Hub knowledge & institutional memory
 
-Project Echo captures engineering decisions, rejected proposals, postmortem fixes, and technical constraint changes across multi-format & multilingual artifacts—automatically updating its institutional mental model as constraints evolve and surfacing proactive **"Institutional Déjà Vu Detected"** alerts before teams repeat past mistakes or miss newly unlocked opportunities.
+TRIVORA turns what an incubator's cohorts write down (mentor reviews, board notes, field notes,
+policy updates, in English or Indian languages) into a governed knowledge base that founders can
+learn from. It catches a rejected idea before it is tried again, and flags when the blocker that
+killed an idea has been lifted.
 
----
+It works like a Zoho Learn-style knowledge base (Spaces → Articles → Courses with knowledge
+checks), runs inside a sentra-style operations console, retrieves with HippoRAG, and tracks every
+pipeline and retrieval run like MLflow.
 
-## Architecture Overview
+## Workspaces
 
-- **Backend (`/backend`)**: Python FastAPI + Uvicorn + Pydantic, containerized with `Dockerfile` for **Render** or **Google Cloud Run**.
-- **Database (`backend/schema.sql`)**: **Supabase (PostgreSQL + `pgvector`)** with 3 core tables (`documents`, `memories`, `edges`) and the `match_memories` cosine similarity RPC.
-- **Frontend (`/frontend`)**: React + Vite + Tailwind CSS + Lucide Icons, deployable to **Vercel**.
-- **Core Pipeline (`backend/app/`)**:
-  1. `ingest.py` — Parses `.pdf` (`pypdf`), `.pptx` (`python-pptx`), `.txt`/`.md`/`.csv`, and runs built-in **Local OCR** (`rapidocr-onnxruntime` + `pypdfium2`) on scanned PDFs and images (`.png`, `.jpg`).
-  2. `translator.py` — Detects Indic scripts & code-switched transcripts (Tamil, Hindi, Telugu, Kannada, Malayalam, etc.), translates via **Indic Translator API** (Sarvam AI / Bhashini / Google), and preserves `original_language` + `raw_text`.
-  3. `analyzer.py` + `ruleset.py` — **Gemma 4 + LightRAG** dual-level extraction (`Systems`, `Tools`, `People`, `Metrics` + `DECISION`, `REJECTED_DECISION`, `PROBLEM_SOLUTION`, `CONSTRAINT_CHANGE`) with deterministic filtering (`confidence_score >= 0.70`), mandatory citations/dates, and append-only immutability.
-  4. `mental_model.py` — Self-Updating Mental Model on ingest (`> 0.72` cosine similarity → `SUPERSEDES` / `INVALIDATES_CONSTRAINT` → `REVOKED_CANDIDATE`) + Proactive **Institutional Déjà Vu Radar** (`/api/deja-vu`) using hybrid scoring (`0.6 * pgvector_similarity + 0.25 * keyword_overlap + 0.15 * graph_edge_boost`).
-  5. `rag_chat.py` — Multi-turn Grounded Q&A (`/api/ask`) with 1-hop `edges` traversal, `[Doc Title, Date]` citations, and **Grounding Score (0–100%)**.
+One sign-in. The account's role decides the workspace.
 
----
+| Role | Workspace | Tabs |
+|---|---|---|
+| Program Analyst | Knowledge workspace | Home · Ingest · Dashboard · Review · Learn · Déjà Vu Radar · Ask · Memory Graph · Profile |
+| Founder / Learner | Knowledge workspace | Home · Learn · Déjà Vu Radar · Ask · Memory Graph · Profile |
+| Administrator | Administration (orange bar) | Engines · Flow Track · Settings · SysLog · Audit Log · Users · Data · Profile |
 
-## Local Development
+Demo logins (password `trivora2026`): `mentor` (analyst), `founder` (learner), `admin` (administrator).
+Administrators record no review decisions, and the admin and workspace sign-in tabs are separate.
 
-### 1. Backend
+## How it works
+
+```
+Upload → Parse/OCR → Translate → Extract → Ruleset R1–R6 → Embed → Index (HippoRAG) → Evolve → Review
+```
+
+* **Each document is one tracked run** (experiment `ingestion`), with params, metrics and step timings.
+  Déjà vu checks and answers are `retrieval` runs; evaluations and re-indexing are `evaluation` and `maintenance` runs.
+  Admin → Flow Track shows them. Set `MLFLOW_TRACKING_URI` to mirror every run to an MLflow server too.
+* **HippoRAG retrieval**: phrase nodes plus passage nodes, with mention, co-mention, synonym and
+  confirmed evolution edges. Personalized PageRank is seeded from the phrases the query links to.
+  With no phrase linked, it falls back to dense retrieval.
+* **Mental model**: the engine proposes `SUPERSEDES`, `INVALIDATES_CONSTRAINT` and `SOLVES` edges between memories.
+  Nothing changes until a program analyst confirms the proposal in Review. Every decision can be undone and stays on the trail.
+* **Governance**: a hash-chained, append-only audit log (verify it from Admin → Audit Log), tunable thresholds
+  (Admin → Settings), account lockout after 5 failed sign-ins, and PBKDF2 password hashes.
+
+## Run locally
+
 ```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp ../.env.example .env
+cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
-*(Optional)* Seed demo data manually:
+
 ```bash
-python seed_demo.py
+cd frontend && npm install && npm run dev   # http://localhost:5173, proxies /api to :8000
 ```
 
-### 2. Frontend
-```bash
-cd frontend
-npm install
-npm run dev
+Tests: `cd backend && pytest -q`. For OCR of scanned PDFs and images, install
+`requirements-ocr.txt` (Python ≤ 3.12) or use the Dockerfile.
+
+## Deploy on Vercel (frontend + API in one project)
+
+1. In Vercel, choose **Add New → Project**, import this GitHub repository, and keep the **root directory** at the repo root.
+   `vercel.json` builds `frontend/` into static files and serves `backend/` as a Python function at `/api/*`.
+2. Set the environment variables in the project settings (see `.env.example`):
+   * `JWT_SECRET`: required, 32+ random characters.
+   * `DATABASE_URL`: a Postgres URL (Neon, Supabase or Vercel Postgres) so data survives restarts.
+     Without it the deployment runs on a temporary SQLite file that is re-seeded with the demo data on every cold start.
+   * Optional: `GEMMA_*` (LLM extraction and answers), `EMBEDDING_*` (semantic vectors), `TRANSLATOR_*`, `MLFLOW_*`.
+3. Deploy. Open the URL and sign in with a demo login, then check Admin → Engines.
+
+OCR is not available on Vercel (the ONNX runtime is too large for a function). Text PDFs, PPTX
+and pasted text all work. Scanned files return a clear "needs OCR" error.
+
+The CLI works too: `npm i -g vercel && vercel --prod` from the repo root.
+
+## Layout
+
 ```
-Open `http://localhost:5173`.
-
----
-
-## Cloud Deployment
-
-### 1. Supabase Setup
-1. Create a Supabase project.
-2. Open the **SQL Editor** and run `backend/schema.sql` to create the `documents`, `memories`, and `edges` tables plus `match_memories`.
-3. Copy `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, and `DATABASE_URL` into your backend environment variables.
-
-### 2. Backend → Render or Google Cloud Run
-**Render (Docker):**
-- Create a new **Web Service** pointing to `/backend` with runtime **Docker**.
-- Set environment variables from `.env.example` (`SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `TRANSLATOR_API_URL`, `GEMMA_API_URL`, `EMBEDDING_API_URL`, `CORS_ORIGINS`).
-
-**Google Cloud Run:**
-```bash
-cd backend
-gcloud builds submit --tag gcr.io/<PROJECT_ID>/project-echo-backend
-gcloud run deploy project-echo-backend \
-  --image gcr.io/<PROJECT_ID>/project-echo-backend \
-  --platform managed \
-  --region asia-south1 \
-  --allow-unauthenticated \
-  --port 8000
+api/index.py          Vercel entry → backend/app/main.py
+backend/app/          FastAPI: auth, pipeline, hipporag, tracking, review, learn, governance
+backend/tests/        API tests
+frontend/src/         React + Vite + Tailwind console (pages/, pages/admin/)
+vercel.json           build + routing for Vercel
 ```
-
-### 3. Frontend → Vercel
-1. Import the repository in Vercel with **Root Directory** set to `frontend`.
-2. Build Command: `npm run build`, Output Directory: `dist`.
-3. Set environment variable `VITE_API_BASE_URL` to your deployed Render / Cloud Run URL.

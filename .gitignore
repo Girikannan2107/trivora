@@ -19,3 +19,8 @@ frontend/dist/
 # OS / IDE
 .DS_Store
 Thumbs.db
+
+# Local databases & build info
+*.db
+*.tsbuildinfo
+.vercel
