@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, Lock, ShieldCheck, User as UserIcon } from "lucide-react";
+import { AlertTriangle, Eye, EyeOff, Lock, RefreshCw, ShieldCheck, User as UserIcon } from "lucide-react";
 import { api, ApiError, type User } from "../api";
 import { Logo } from "../ui";
 
@@ -13,7 +13,13 @@ export function SignIn({ onSignedIn }: { onSignedIn: (u: User) => void }) {
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api.get<Meta>("/api/meta").then(setMeta).catch(() => {}); }, []);
+  const [metaError, setMetaError] = useState("");
+  const loadMeta = () => {
+    setMetaError("");
+    api.get<Meta>("/api/meta").then(setMeta).catch((e) =>
+      setMetaError(e instanceof ApiError ? e.message : "Could not reach the Echo service."));
+  };
+  useEffect(loadMeta, []);
 
   const submit = async (u = username, p = password) => {
     setBusy(true); setError("");
@@ -77,6 +83,14 @@ export function SignIn({ onSignedIn }: { onSignedIn: (u: User) => void }) {
             <button className="btn btn-primary btn-lg w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
             <div className="flex items-center gap-1.5 text-[12px] text-faint"><ShieldCheck size={14} />{meta?.lockout ?? "Accounts lock after repeated failed attempts."}</div>
           </form>
+
+          {metaError && (
+            <div className="mt-6 rounded-lg border border-warn/40 bg-warnbg px-3 py-2.5 text-[13px]" role="alert">
+              <div className="flex items-start gap-2 text-warn"><AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                <span><b>Echo is not ready.</b> {metaError}</span></div>
+              <button type="button" className="btn btn-sm mt-2" onClick={loadMeta}><RefreshCw size={14} /> Try again</button>
+            </div>
+          )}
 
           {!!meta?.demo_logins?.length && (
             <div className="mt-8">
