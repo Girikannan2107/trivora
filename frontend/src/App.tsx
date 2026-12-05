@@ -1,13 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   Activity, Archive, BarChart3, Bell, BookOpen, ChevronsLeft, ChevronsRight, ClipboardCheck, Cog, FileSearch,
-  GitBranch, History, Inbox, LayoutDashboard, LogOut, MessageSquareText, Radar, ScrollText, ShieldCheck, Users,
+  GitBranch, History, Inbox, PenLine, UserMinus, Clapperboard, LayoutDashboard, LogOut, MessageSquareText, Radar, ScrollText, ShieldCheck, Users,
 } from "lucide-react";
 import { api, setUnauthorizedHandler, type User } from "./api";
 import { ago, cx, Logo } from "./ui";
 import { SignIn } from "./pages/SignIn";
 import { Dashboard } from "./pages/Dashboard";
 import { Ask } from "./pages/Ask";
+import { DraftRadar } from "./pages/DraftRadar";
+import { BusFactor } from "./pages/BusFactor";
+import { Replay } from "./pages/Replay";
 import { Library } from "./pages/Library";
 import { Discover } from "./pages/Discover";
 import { Cemetery } from "./pages/Cemetery";
@@ -67,6 +70,9 @@ export function App() {
     { path: "/discover", label: "Forgotten Knowledge", icon: <Radar size={18} />, badge: counts.discoveries },
     { path: "/cemetery", label: "Knowledge Cemetery", icon: <Archive size={18} /> },
     { path: "/timeline", label: "Decision Timeline", icon: <History size={18} /> },
+    { path: "/replay", label: "Project Replay", icon: <Clapperboard size={18} /> },
+    { path: "/radar", label: "Draft Radar", icon: <PenLine size={18} /> },
+    { path: "/busfactor", label: "Bus Factor", icon: <UserMinus size={18} /> },
     { path: "/review", label: "Review Inbox", icon: <Inbox size={18} />, roles: ["manager", "admin"], badge: counts.review },
   ];
   const admin: Item[] = [
@@ -85,6 +91,9 @@ export function App() {
     case "/discover": page = <Discover />; break;
     case "/cemetery": page = <Cemetery />; break;
     case "/timeline": page = <Timeline />; break;
+    case "/replay": page = <Replay />; break;
+    case "/radar": page = <DraftRadar />; break;
+    case "/busfactor": page = <BusFactor />; break;
     case "/review": page = isStaff ? <Review /> : <Denied />; break;
     case "/profile": page = <Profile />; break;
     case "/admin/engines": page = user.role === "admin" ? <Engines /> : <Denied />; break;

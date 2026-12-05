@@ -17,13 +17,13 @@ export function Engines() {
     { key: "llm", icon: <Cpu size={18} />, title: "Language model", d: data.llm, body: `Extraction, link judging, discovery judging and answers. Falls back to the built-in heuristics when off.` },
     { key: "embeddings", icon: <Layers size={18} />, title: "Embeddings", d: data.embeddings, body: `Current encoder: ${data.embeddings.current}. ${data.embeddings.stale ? `${data.embeddings.stale} chunks use another encoder — re-embed.` : "All chunks match."}` },
     { key: "retrieval", icon: <Search size={18} />, title: "Hybrid retrieval", d: data.retrieval, body: "BM25 keyword + vector + phrase graph with Personalized PageRank, fused with reciprocal rank fusion, built per access scope." },
-    { key: "database", icon: <Database size={18} />, title: "Database", d: data.database, body: data.database.ephemeral ? "Temporary store: data resets when the server restarts. Set DATABASE_URL to Postgres (Supabase or Lakebase)." : "Persistent store." },
+    { key: "database", icon: <Database size={18} />, title: "Database", d: data.database, body: data.database.ephemeral ? "Temporary store: data resets when the server restarts. Set DATABASE_URL to Postgres (Supabase or Neon)." : "Persistent store." },
     { key: "translator", icon: <Languages size={18} />, title: "Indic translator", d: data.translator, body: "Tamil, Hindi and other Indian-language documents are translated to English for search; originals are kept." },
-    { key: "mlflow", icon: <LineChart size={18} />, title: "Run tracking", d: data.mlflow, body: "Every ingestion, answer, discovery and evaluation is a run. Mirrored to MLflow (Databricks managed MLflow) when configured." },
+    { key: "mlflow", icon: <LineChart size={18} />, title: "Run tracking", d: data.mlflow, body: "Every ingestion, answer, discovery and evaluation is a run. Mirrored to an MLflow tracking server when configured." },
   ];
   return (
     <>
-      <PageHead title="Engines" icon={<Cog size={20} />} sub={`Echo v${data.version}${data.platform.databricks_app ? " · running as a Databricks App" : ""}${data.platform.vercel ? " · running on Vercel" : ""}`}
+      <PageHead title="Engines" icon={<Cog size={20} />} sub={`Echo v${data.version}${data.platform.vercel ? " · running on Vercel" : ""}`}
         right={<>
           <button className="btn" disabled={!!busy} onClick={() => act("emb", () => api.post("/api/admin/data/reembed"), (r) => `Re-embedded ${r.chunks} chunks.`)}>{busy === "emb" ? "Re-embedding…" : "Re-embed all chunks"}</button>
           <button className="btn" disabled={!!busy} onClick={() => { if (confirm("Delete ALL data and reload the SAMPLE dataset?")) act("seed", () => api.post("/api/admin/data/reseed"), (r) => `Reloaded ${r.documents} sample documents.`); }}>{busy === "seed" ? "Reloading…" : "Reload sample data"}</button>

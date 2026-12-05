@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CalendarClock, FileText, MessageSquareText, Plus, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { useNav } from "../App";
+import { AskExtras } from "../features";
 import { Chip, Cited, cx, Empty, fmtDate, ago, Notice, VisChip } from "../ui";
 
 type Citation = { n: number; chunk_id: string; document_id: string; title: string; section: string; page: number | null;
@@ -119,6 +120,7 @@ export function Ask() {
                 {t.meta?.rewritten && t.meta.rewritten !== t.meta.question && <span title="Follow-up rewritten as a standalone question">↳ {t.meta.rewritten}</span>}
                 {!!t.meta?.citations?.length && <button className="link" onClick={() => setActive({ cites: t.meta.citations, n: null })}>Show sources</button>}
               </div>
+              <AskExtras extras={t.meta?.extras} />
               {i === turns.length - 1 && !!t.meta?.followups?.length && (
                 <div className="flex flex-wrap gap-2 mt-2">
                   {t.meta.followups.map((f: string) => <button key={f} className="btn btn-sm" onClick={() => ask(f)}>{f}</button>)}

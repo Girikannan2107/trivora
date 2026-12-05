@@ -366,12 +366,128 @@ app_settings = Table(
     Column("value", JSON, nullable=False),
 )
 
+# ---- shared knowledge layer (F1–F5) — added alongside the tables above, which are unchanged ----------
+
+entities = Table(  # people, teams (startups), systems, policies, projects, topics
+    "entities", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("type", String(20), nullable=False),  # person | team | system | policy | project | topic
+    Column("name", String(200), nullable=False, index=True),
+    Column("aliases", JSON, default=list),
+    Column("status", String(20), default="unknown"),  # active | departed | unknown (departed only from explicit text)
+    Column("status_source_doc", String(36), nullable=True),
+    Column("status_span", Text, default=""),
+    Column("confidence", Float, default=0.9),
+    Column("created_at", String(40), nullable=False),
+)
+
+entity_mentions = Table(  # an entity named in a document, with the role it plays there
+    "entity_mentions", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("entity_id", String(36), nullable=False, index=True),
+    Column("document_id", String(36), nullable=False, index=True),
+    Column("role", String(20), nullable=False),  # author | participant | owner | maintainer | mentioned
+    Column("span", Text, default=""),
+)
+
+claims = Table(  # one per decision / action / rule / root cause / resolution / risk / dependency / lesson
+    "claims", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("document_id", String(36), nullable=False, index=True),
+    Column("chunk_id", String(36), nullable=True),
+    Column("memory_id", String(36), nullable=True, index=True),  # when it mirrors an existing memory unit
+    Column("kind", String(20), nullable=False),
+    Column("text", Text, nullable=False),
+    Column("subject", String(300), default=""),
+    Column("value", Float, nullable=True),
+    Column("unit", String(30), default=""),
+    Column("owner", String(200), nullable=True),  # only when named in the text
+    Column("due_date", String(10), nullable=True),
+    Column("effective_date", String(10), nullable=True),
+    Column("status", String(10), default="unknown"),  # open | done | missed | unknown
+    Column("status_doc", String(36), nullable=True),
+    Column("status_reason", Text, default=""),
+    Column("supersedes", JSON, default=list),
+    Column("superseded_by", String(36), nullable=True),
+    Column("supersede_doc", String(36), nullable=True),
+    Column("scope", Text, default=""),
+    Column("implicit", Boolean, default=False),
+    Column("confidence", Float, default=0.8),
+    Column("evidence_span", Text, default=""),
+    Column("startup", String(120), nullable=True),
+    Column("refs", JSON, default=list),  # policy ids cited in the text (SF-12, LAB-3)
+    Column("created_at", String(40), nullable=False),
+)
+
+layer_edges = Table(  # supersedes | depends_on | caused_by | owned_by | mentions | conflicts_with
+    "layer_edges", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("from_id", String(36), nullable=False, index=True),
+    Column("to_id", String(36), nullable=False, index=True),
+    Column("relation", String(20), nullable=False),
+    Column("source_doc", String(36), nullable=False, index=True),
+    Column("reasoning", Text, default=""),
+    Column("confidence", Float, default=0.8),
+    Column("created_at", String(40), nullable=False),
+)
+
 ALL_TABLES = [users, signins, startups, documents, chunks, memories, edges, proposals, decisions, cemetery,
               lessons, discoveries, notifications, conversations, messages, revisions, llm_calls, runs, audit,
-              syslog, app_settings]
+              syslog, app_settings, entities, entity_mentions, claims, layer_edges]
 
 _engine: Optional[Engine] = None
 _lock = threading.Lock()
+
+
+class SchemaMismatch(RuntimeError):
+    """The database already has tables with Echo's names but other columns (for example, from the
+    older TRIVORA version). Echo never alters or drops existing tables; it stops with this message."""
+
+
+def schema_problems(engine) -> List[str]:
+    from sqlalchemy import inspect
+
+    insp = inspect(engine)  # an Engine or a Connection
+    problems = []
+    for t in metadata.sorted_tables:
+        if insp.has_table(t.name):
+            have = {c["name"] for c in insp.get_columns(t.name)}
+            missing = sorted(c.name for c in t.columns if c.name not in have)
+            if missing:
+                problems.append(f"{t.name} (missing {', '.join(missing[:4])}{' …' if len(missing) > 4 else ''})")
+    return problems
+
+
+_SCHEMA_LOCK_ID = 724519030
+
+
+def _create_checked(engine: Engine) -> None:
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            # Several serverless functions can cold-start at once; without this lock two of them run
+            # CREATE TABLE together and one fails. Released when the transaction ends.
+            from sqlalchemy import text as _text
+
+            conn.execute(_text("select pg_advisory_xact_lock(:k)"), {"k": _SCHEMA_LOCK_ID})
+        problems = schema_problems(conn)  # checked before creating anything: a foreign database is left as it was
+        if problems:
+            raise SchemaMismatch(
+                "DATABASE_URL points at a database whose tables belong to another application or to the older "
+                "TRIVORA version: " + "; ".join(problems[:6]) + ". Echo does not change existing tables. "
+                "Use a new, empty database (or a new Supabase project) for Echo.")
+        metadata.create_all(conn)
+
+
+def _engine_kwargs(url: str) -> Dict[str, Any]:
+    kwargs: Dict[str, Any] = {"future": True, "pool_pre_ping": True}
+    if url.startswith("sqlite"):
+        kwargs["connect_args"] = {"check_same_thread": False}
+    elif "psycopg" in url or url.startswith("postgresql"):
+        # No server-side prepared statements: Supabase's pooled port (PgBouncer, transaction mode)
+        # rejects them. Recycle connections so idle ones dropped by a pooler are not reused.
+        kwargs["connect_args"] = {"prepare_threshold": None}
+        kwargs["pool_recycle"] = 1800
+    return kwargs
 
 
 def get_engine() -> Engine:
@@ -379,11 +495,9 @@ def get_engine() -> Engine:
     with _lock:
         if _engine is None:
             url = get_settings().database_url
-            kwargs: Dict[str, Any] = {"future": True, "pool_pre_ping": True}
-            if url.startswith("sqlite"):
-                kwargs["connect_args"] = {"check_same_thread": False}
-            _engine = create_engine(url, **kwargs)
-            metadata.create_all(_engine)
+            engine = create_engine(url, **_engine_kwargs(url))
+            _create_checked(engine)  # only a checked engine is kept: a failed check is retried, never skipped
+            _engine = engine
         return _engine
 
 
@@ -392,11 +506,9 @@ def reset_engine(url: Optional[str] = None) -> Engine:
     global _engine
     with _lock:
         url = url or get_settings().database_url
-        kwargs: Dict[str, Any] = {"future": True, "pool_pre_ping": True}
-        if url.startswith("sqlite"):
-            kwargs["connect_args"] = {"check_same_thread": False}
-        _engine = create_engine(url, **kwargs)
-        metadata.create_all(_engine)
+        engine = create_engine(url, **_engine_kwargs(url))
+        _create_checked(engine)
+        _engine = engine
         return _engine
 
 
@@ -406,8 +518,6 @@ def backend_label() -> str:
         return "SQLite · " + url.split("///", 1)[-1]
     if "supabase" in url:
         return "PostgreSQL · Supabase"
-    if "database.cloud.databricks" in url or "lakebase" in url:
-        return "PostgreSQL · Databricks Lakebase"
     if "neon" in url:
         return "PostgreSQL · Neon"
     return "PostgreSQL"
@@ -484,7 +594,7 @@ def wipe_all() -> None:
 __all__ = [
     "users", "signins", "startups", "documents", "chunks", "memories", "edges", "proposals", "decisions",
     "cemetery", "lessons", "discoveries", "notifications", "conversations", "messages", "revisions",
-    "llm_calls", "runs", "audit", "syslog", "app_settings",
+    "llm_calls", "runs", "audit", "syslog", "app_settings", "entities", "entity_mentions", "claims", "layer_edges",
     "get_engine", "new_id", "utc_now", "iso", "parse_iso", "rows", "one", "scalar", "execute",
     "insert_row", "insert_many", "count", "wipe_all", "select", "update", "delete", "insert",
     "backend_label", "func", "and_", "or_", "literal", "reset_engine",

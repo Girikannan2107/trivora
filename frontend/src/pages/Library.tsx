@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BookOpen, FileText, Pencil, RefreshCw, Trash2, Upload } from "lucide-react";
 import { api } from "../api";
 import { useNav } from "../App";
+import { ItemCard, RadarPanel } from "../features";
 import { Card, Chip, Drawer, Empty, ErrorBox, fmtDate, KindChip, Loading, Modal, Notice, PageHead, StageChip, StatusChip, useAsync, VisChip, cx } from "../ui";
 
 const VIS_HELP: Record<string, string> = {
@@ -61,6 +62,26 @@ export function Library() {
   );
 }
 
+function ClaimsReport({ id }: { id: string }) {
+  const { data } = useAsync(() => api.get(`/api/layer/documents/${id}/report`), [id]);
+  if (!data) return null;
+  const e3 = data.existing_feature_output?.e3_conflict_check || [];
+  return (
+    <section>
+      <h3 className="font-semibold text-[14px] mb-1">Claims, actions and supersessions ({data.items.length})</h3>
+      <div className="text-[12.5px] text-muted mb-2">{data.summary}{e3.length ? ` · conflict check: ${e3.map((c: any) => `${c.kind} (${c.state})`).join(", ")}` : ""}</div>
+      <div className="space-y-2">
+        {data.items.map((it: any, i: number) => (
+          <ItemCard key={i} it={it}><Chip tone={it.kind === "missed_action" ? "red" : it.kind === "action" ? "amber" : "brand"}>{String(it.kind).replace(/_/g, " ")}</Chip></ItemCard>
+        ))}
+      </div>
+      {!!data.data?.bus_factor?.length && (
+        <div className="mt-2 text-[12.5px]">{data.data.bus_factor.map((b: any) => <div key={b.unit_id}>Bus factor · <b>{b.unit}</b>: {b.bus_factor} ({b.risk})</div>)}</div>
+      )}
+    </section>
+  );
+}
+
 function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () => void; onDone: (id: string) => void }) {
   const { user } = useNav();
   const [mode, setMode] = useState<"file" | "text">("file");
@@ -99,7 +120,10 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
             <input type="file" className="hidden" accept=".pdf,.docx,.pptx,.md,.markdown,.txt,.eml,.csv,.vtt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </label>
         ) : (
-          <textarea className="txt w-full h-40" placeholder="Paste meeting notes, a decision record, an update…" value={text} onChange={(e) => setText(e.target.value)} />
+          <>
+            <textarea className="txt w-full h-40" placeholder="Paste meeting notes, a decision record, an update…" value={text} onChange={(e) => setText(e.target.value)} />
+            <RadarPanel text={text} compact />
+          </>
         )}
         <label className="block"><span className="lbl">Title {mode === "file" && "(optional)"}</span><input className="inp w-full mt-1" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <div className="grid grid-cols-2 gap-3">
@@ -176,6 +200,8 @@ function DocDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void
               {!data.units.length && <div className="text-[13px] text-muted">No decisions, problems or lessons stated in this document.</div>}
             </div>
           </section>
+
+          <ClaimsReport id={id} />
 
           <section>
             <h3 className="font-semibold text-[14px] mb-2">Chunks ({data.chunks.length})</h3>

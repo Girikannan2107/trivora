@@ -65,12 +65,16 @@ def parse_file(filename: str, data: bytes) -> Parsed:
     if ext not in ALLOWED_EXT:
         raise ParseError(f"File type '{ext or 'unknown'}' is not accepted. Allowed: "
                          + ", ".join(sorted(ALLOWED_EXT)))
-    if ext == ".pdf":
-        return _pdf(data)
-    if ext == ".docx":
-        return _docx(data)
-    if ext == ".pptx":
-        return _pptx(data)
+    binary = {".pdf": (_pdf, "PDF"), ".docx": (_docx, "Word document"), ".pptx": (_pptx, "PowerPoint file")}
+    if ext in binary:
+        parser, label = binary[ext]
+        try:
+            return parser(data)
+        except ParseError:
+            raise
+        except Exception as exc:  # damaged, truncated, password-protected or mislabelled file
+            raise ParseError(f"This {label} could not be read: it may be damaged, password-protected or not "
+                             f"really a {ext} file ({type(exc).__name__}).") from exc
     if ext == ".eml":
         return _eml(data)
     if ext == ".csv":

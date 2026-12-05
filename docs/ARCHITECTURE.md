@@ -6,11 +6,10 @@
 
 | Layer | Technology | Where it runs |
 |---|---|---|
-| Web app | React 18, TypeScript, Vite, Tailwind, lucide icons | Vercel (static) |
-| API proxy | Starlette + httpx (`api/index.py`) | Vercel Python function |
-| API | FastAPI, SQLAlchemy Core (`backend/app`) | Databricks App (or Docker / local) |
-| Store | Postgres (Supabase / Lakebase); SQLite locally | managed Postgres |
-| Run tracking | `runs` table + optional MLflow REST mirror | Databricks managed MLflow |
+| Web app | React 18, TypeScript, Vite, Tailwind, lucide icons | Vercel CDN (static `frontend/dist`) |
+| API | FastAPI, SQLAlchemy Core (`backend/app`), loaded by `api/index.py` | Vercel Python function (or Docker / local) |
+| Store | Postgres (Supabase / Neon, `us-east-1`); SQLite locally | managed Postgres |
+| Run tracking | `runs` table + optional MLflow REST mirror | Echo's own database (Admin → Flow Track) |
 | Models (optional) | Gemma (OpenAI-compatible chat), Gemini embeddings, Sarvam translate | provider APIs |
 
 ## Backend modules (`backend/app`)
@@ -30,9 +29,12 @@
 | `cemetery.py` | Stopped ideas merged across documents, reason category, *what changed since*, revivals, lessons with feedback. |
 | `review.py` | Review inbox for proposals (supersede, contradiction, cemetery, lesson, low-confidence units): confirm / reject / need info / undo. |
 | `governance.py` | Audit log (append-only, hash-chained, CSV export) and tunable settings. |
-| `tracking.py` | Runs with steps, params and metrics; MLflow mirroring (Databricks M2M token). |
+| `tracking.py` | Runs with steps, params and metrics; optional MLflow mirroring in a background worker. |
 | `evaluate.py` | Answers, citations, baseline, recall@5, discovery, memory and leak checks. Also a CLI. |
-| `seed.py` | SAMPLE dataset, demo accounts, replay of manager review actions. |
+| `layer.py` | Shared knowledge layer (entities, claims, edges) and F4 extraction: actions, rules, risks, ownership, departures, implicit supersession, missed actions. |
+| `features.py` | F1 radar, F2a guardrail, F2b autopsy, F3 bus factor, F5 replay, the section-3 router and the section-9 envelope with self-check. |
+| `regression.py` | Frozen snapshot of the existing outputs; `--check` fails on any change. |
+| `seed.py` | SAMPLE dataset, demo accounts, replay of manager review actions. Loads in resumable time slices under a Postgres advisory lock, so it fits serverless time limits. |
 
 ## Data model (main tables)
 
@@ -48,6 +50,7 @@
 | `discoveries`, `notifications` | forgotten-knowledge matches (and rejected look-alikes); alerts |
 | `conversations`, `messages` | Ask Echo history |
 | `runs`, `llm_calls` | tracked pipeline runs with steps; model usage and cost |
+| `entities`, `entity_mentions`, `claims`, `layer_edges` | the shared knowledge layer for F1–F5 |
 | `audit`, `syslog`, `app_settings` | hash-chained audit log; system log; tunable thresholds |
 
 ## Trust boundaries
@@ -55,9 +58,9 @@
 1. **Browser → Vercel.**
    - The session is an HttpOnly, Secure, SameSite=Lax cookie.
    - No token is kept in JavaScript storage.
-2. **Vercel → Databricks.**
-   - The Databricks token belongs to a service principal with *CAN USE* on the app only.
-   - The browser never receives it.
+2. **Vercel function → configuration.**
+   - Secrets (`DATABASE_URL`, `SESSION_SECRET`, model keys) live only in Vercel's environment variables.
+   - Without a 32+ character `SESSION_SECRET`, or without Postgres, the function refuses to start and names the missing setting, never a value.
 3. **API → database.**
    - Every read is scoped in SQL.
    - The evaluation checks this independently: it compares every user against every document through search, ask, discovery, cemetery and timeline.

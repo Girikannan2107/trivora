@@ -1,0 +1,470 @@
+{
+ "q1": {
+  "m01_units": [
+   {
+    "kind": "decision",
+    "status": "active",
+    "statement": "all GreenHaul route and battery telemetry is stored in a single PostgreSQL database.",
+    "confidence": 0.82
+   }
+  ],
+  "m02_units": [
+   {
+    "kind": "issue",
+    "status": "active",
+    "statement": "The single PostgreSQL database slows down every evening: battery telemetry from 40 e-vans arrives every 10 seconds and the route queries time out.",
+    "confidence": 0.82
+   },
+   {
+    "kind": "decision",
+    "status": "active",
+    "statement": "we are switching battery telemetry to a TimescaleDB time-series store. This replaces policy AP-2 for telemetry; route plans stay in PostgreSQL.",
+    "confidence": 0.82
+   }
+  ],
+  "review": [
+   {
+    "id": "c9cdf4cb-7b06-45ec-a06d-0af73ab9610f",
+    "ref": "R-0008",
+    "kind": "supersede",
+    "source_id": "a893c592-9ccc-4786-9d7a-2ba98fc9b2cb",
+    "target_id": "c5594be2-b6de-4f75-a35e-2983bb2cffa8",
+    "payload": {},
+    "reasoning": "The newer decision says \u201creplaces\u201d and concerns Postgresql; the older decision is about Postgresql too.",
+    "score": 0.908,
+    "engine": "heuristic",
+    "state": "open",
+    "created_at": "2026-12-05T16:33:04.508+00:00",
+    "run_id": "1a0223c9-5c51-432b-af88-b2539150748a",
+    "source": {
+     "id": "a893c592-9ccc-4786-9d7a-2ba98fc9b2cb",
+     "kind": "decision",
+     "statement": "we are switching battery telemetry to a TimescaleDB time-series store. This replaces policy AP-2 for telemetry; route plans stay in PostgreSQL.",
+     "why": "Time-series compression cut the storage in a trial by 70% and evening queries finished in under a second.",
+     "status": "active",
+     "startup": "GreenHaul",
+     "valid_from": "2026-09-15",
+     "chunk_id": "97a16dc7-c308-4c34-acd8-eaff274c21e1",
+     "document": {
+      "id": "71e51793-015c-4df8-9cfa-74f8accf36ea",
+      "title": "GreenHaul memo: telemetry storage",
+      "date": "2026-09-15",
+      "visibility": "shared"
+     }
+    },
+    "target": {
+     "id": "c5594be2-b6de-4f75-a35e-2983bb2cffa8",
+     "kind": "decision",
+     "statement": "all GreenHaul route and battery telemetry is stored in a single PostgreSQL database.",
+     "why": "The team is three engineers and one database is the simplest thing to run and back up.",
+     "status": "active",
+     "startup": "GreenHaul",
+     "valid_from": "2026-02-10",
+     "chunk_id": "e42d1209-bf3e-48c8-9a4c-0cdaa7520def",
+     "document": {
+      "id": "f78ef86c-d89d-4071-a530-7a729267c282",
+      "title": "GreenHaul architecture policy AP-2",
+      "date": "2026-02-10",
+      "visibility": "shared"
+     }
+    },
+    "history": []
+   },
+   {
+    "id": "71b378eb-6876-44df-abea-0106748703c0",
+    "ref": "R-0009",
+    "kind": "supersede",
+    "source_id": "e8e579ba-72a1-47ab-bda1-aa03503795b1",
+    "target_id": "c5594be2-b6de-4f75-a35e-2983bb2cffa8",
+    "payload": {},
+    "reasoning": "The newer decision says \u201cinstead of\u201d and concerns Greenhaul; the older decision is about Greenhaul too.",
+    "score": 0.677,
+    "engine": "heuristic",
+    "state": "open",
+    "created_at": "2026-12-05T16:33:04.703+00:00",
+    "run_id": "43b26731-2aa7-4c08-866b-cd47e4e418dc",
+    "source": {
+     "id": "e8e579ba-72a1-47ab-bda1-aa03503795b1",
+     "kind": "decision",
+     "statement": "from 1 November 2026 all GreenHaul vans charge overnight at the Guindy depot instead of public chargers",
+     "why": "public chargers cost twice as much per unit",
+     "status": "active",
+     "startup": "GreenHaul",
+     "valid_from": "2026-10-06",
+     "chunk_id": "5a7762d7-8604-462e-9a19-39c494346ec0",
+     "document": {
+      "id": "375f2926-a0b6-4339-9d3b-38e4cc1d994d",
+      "title": "GreenHaul weekly meeting",
+      "date": "2026-10-06",
+      "visibility": "shared"
+     }
+    },
+    "target": {
+     "id": "c5594be2-b6de-4f75-a35e-2983bb2cffa8",
+     "kind": "decision",
+     "statement": "all GreenHaul route and battery telemetry is stored in a single PostgreSQL database.",
+     "why": "The team is three engineers and one database is the simplest thing to run and back up.",
+     "status": "active",
+     "startup": "GreenHaul",
+     "valid_from": "2026-02-10",
+     "chunk_id": "e42d1209-bf3e-48c8-9a4c-0cdaa7520def",
+     "document": {
+      "id": "f78ef86c-d89d-4071-a530-7a729267c282",
+      "title": "GreenHaul architecture policy AP-2",
+      "date": "2026-02-10",
+      "visibility": "shared"
+     }
+    },
+    "history": []
+   }
+  ],
+  "ask": {
+   "q": "Where does GreenHaul store battery telemetry?",
+   "ms": 62,
+   "answer": "Decision \u2014 GreenHaul (2026-09-15): we are switching battery telemetry to a TimescaleDB time-series store. This replaces policy AP-2 for telemetry; route plans stay in PostgreSQL. [1] Why: Time-series compression cut the storage in a trial by 70% and evening queries finished in under a second. [7]\n\nDecision \u2014 GreenHaul (2026-02-10): all GreenHaul route and battery telemetry is stored in a single PostgreSQL database. [3] Why: The team is three engineers and one database is the simplest thing to run and back up. [8]\n\nProblem \u2014 GreenHaul (2026-09-15): The single PostgreSQL database slows down every evening: battery telemetry from 40 e-vans arrives every 10 seconds and the route queries time out. [4] Why: Time-series compression cut the storage in a trial by 70% and evening queries finished in under a second. [7]",
+   "insufficient": null,
+   "sources": [
+    "GreenHaul memo: telemetry storage",
+    "GreenHaul architecture policy AP-2",
+    "GreenHaul memo: telemetry storage",
+    "GreenHaul memo: telemetry storage",
+    "GreenHaul architecture policy AP-2"
+   ]
+  },
+  "replay": [
+   [
+    "2025-06-10",
+    "rollout",
+    false,
+    "A pilot with 3 refrigerated e-vans in Tiruppur from August 2025, funded by a state innovat"
+   ],
+   [
+    "2025-11-01",
+    "rollout",
+    false,
+    "We are pausing the delivery pilot from 1 November 2025."
+   ],
+   [
+    "2025-11-05",
+    "change/reversal",
+    false,
+    "Paused from November 2025."
+   ],
+   [
+    "2025-11-05",
+    "rollout",
+    false,
+    "Profitable electric cold-chain delivery of produce from FPOs to city retailers."
+   ],
+   [
+    "2025-11-05",
+    "rollout",
+    false,
+    "Route planning cut empty kilometres by 30%."
+   ],
+   [
+    "2026-02-10",
+    "decision",
+    false,
+    "all GreenHaul route and battery telemetry is stored in a single PostgreSQL database."
+   ],
+   [
+    "2026-03-02",
+    "problem",
+    false,
+    "Voltline double-booked charging slots when two drivers booked within the same minute."
+   ],
+   [
+    "2026-03-02",
+    "change/reversal",
+    false,
+    "we added a database lock on each slot booking, and double bookings stopped."
+   ],
+   [
+    "2026-08-05",
+    "decision",
+    false,
+    "we will size the 2027 fleet at 2,000 e-vans based on this assumption."
+   ],
+   [
+    "2026-09-15",
+    "problem",
+    false,
+    "The single PostgreSQL database slows down every evening: battery telemetry from 40 e-vans "
+   ],
+   [
+    "2026-09-15",
+    "decision",
+    false,
+    "we are switching battery telemetry to a TimescaleDB time-series store. This replaces polic"
+   ],
+   [
+    "2026-10-06",
+    "rollout",
+    false,
+    "sign the depot electricity contract by 20 October 2026."
+   ],
+   [
+    "2026-10-25",
+    "decision",
+    false,
+    "Risk: if the charging schedule is late, morning routes are planned for vans that are not c"
+   ],
+   [
+    "2026-11-01",
+    "decision",
+    false,
+    "from 1 November 2026 all GreenHaul vans charge overnight at the Guindy depot instead of pu"
+   ]
+  ],
+  "false_proposals": [
+   [
+    "R-0009",
+    0.677,
+    "from 1 November 2026 all GreenHaul vans charge overnight at the Guindy",
+    "->",
+    "all GreenHaul route and battery telemetry is stored in a sin"
+   ]
+  ],
+  "ask_after_confirm": {
+   "q": "Where does GreenHaul store battery telemetry?",
+   "ms": 52,
+   "answer": "Decision \u2014 GreenHaul (2026-09-15): we are switching battery telemetry to a TimescaleDB time-series store. This replaces policy AP-2 for telemetry; route plans stay in PostgreSQL. [1] Why: Time-series compression cut the storage in a trial by 70% and evening queries finished in under a second. [7]\n\nDecision \u2014 GreenHaul (2026-02-10): all GreenHaul route and battery telemetry is stored in a single PostgreSQL database. [3] Why: The team is three engineers and one database is the simplest thing to run and back up. [8] (Later superseded \u2014 see below.)\n\nProblem \u2014 GreenHaul (2026-09-15): The single PostgreSQL database slows down every evening: battery telemetry from 40 e-vans arrives every 10 seconds and the route queries time out. [4] Why: Time-series compression cut the storage in a trial by 70% and evening queries finished in under a second. [7]\n\nNote: the earlier decision (\u201call GreenHaul route and battery telemetry is stored in a single PostgreSQL database.\u201d) was superseded on 2026-09-15 by the decision above. [1]",
+   "insufficient": null,
+   "sources": [
+    "GreenHaul memo: telemetry storage",
+    "GreenHaul architecture policy AP-2",
+    "GreenHaul memo: telemetry storage",
+    "GreenHaul memo: telemetry storage",
+    "GreenHaul architecture policy AP-2"
+   ]
+  },
+  "replay_after_confirm": [
+   [
+    "2026-02-10",
+    "decision",
+    true,
+    "all GreenHaul route and battery telemetry is stored in a single Postgr"
+   ],
+   [
+    "2026-09-15",
+    "problem",
+    false,
+    "The single PostgreSQL database slows down every evening: battery telem"
+   ],
+   [
+    "2026-09-15",
+    "change/reversal",
+    false,
+    "we are switching battery telemetry to a TimescaleDB time-series store."
+   ]
+  ]
+ },
+ "q2": {
+  "m03_units": [
+   {
+    "kind": "decision",
+    "status": "active",
+    "statement": "from 1 November 2026 all GreenHaul vans charge overnight at the Guindy depot instead of public chargers",
+    "confidence": 0.8
+   }
+  ],
+  "m03_claims": [
+   [
+    "decision",
+    "from 1 November 2026 all GreenHaul vans charge overnight at the Guindy depot instead of public charg",
+    null,
+    null
+   ],
+   [
+    "action",
+    "sign the depot electricity contract by 20 October 2026.",
+    "Leela Menon",
+    "2026-10-20"
+   ]
+  ]
+ },
+ "q3": {
+  "founder": {
+   "leaked": false
+  },
+  "greenhaul": {
+   "leaked": false
+  },
+  "kavitha": {
+   "leaked": false
+  },
+  "paykirana": {
+   "leaked": false
+  },
+  "manager_sees_it": true
+ },
+ "q4": {
+  "routine_alert_counts": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "failure_draft_items": [],
+  "radar_ms": 33,
+  "second_call_items": 0,
+  "second_call_warnings": []
+ },
+ "q5": {
+  "m06_units": [],
+  "m06_claims": [],
+  "ask": {
+   "q": "Did GreenHaul decide to lease or buy the new vans, and why?",
+   "ms": 35,
+   "answer": "Decision \u2014 GreenHaul (2026-10-06): from 1 November 2026 all GreenHaul vans charge overnight at the Guindy depot instead of public chargers. [2] Why: public chargers cost twice as much per unit.\n\nGreenHaul (2026-07-21): Option B: buy refurbished vans from Chennai EV Mart at INR 9 lakh each. [1]\n\nGreenHaul (2025-06-10): GreenHaul runs electric cold-chain delivery for farm produce: refrigerated e-vans collect vegetables from farmer producer organisations (FPOs) and deliver them to city retailers. [4]",
+   "insufficient": null,
+   "sources": [
+    "GreenHaul Slack: van options",
+    "GreenHaul weekly meeting",
+    "GreenHaul \u2014 Cohort 4 kickoff"
+   ]
+  }
+ },
+ "q6": {
+  "before": {
+   "units": 1,
+   "claims": 1,
+   "ask": {
+    "q": "How many e-vans will GreenHaul need in 2027?",
+    "ms": 25,
+    "answer": "Decision \u2014 GreenHaul (2026-08-05): we will size the 2027 fleet at 2,000 e-vans based on this assumption. [1]\n\nRecorded \u2014 GreenHaul (2025-06-10): A pilot with 3 refrigerated e-vans in Tiruppur from August 2025, funded by a state innovation grant. Founder: Farhan Ali. Mentor: Kavitha Sundar. [5]\n\nRecorded \u2014 GreenHaul (2025-11-05): Profitable electric cold-chain delivery of produce from FPOs to city retailers. [7]",
+    "insufficient": null,
+    "sources": [
+     "GreenHaul market sizing draft",
+     "GreenHaul \u2014 Cohort 4 kickoff",
+     "GreenHaul pilot \u2014 pause retrospective"
+    ]
+   }
+  },
+  "delete_status": 200,
+  "rows_left_after_delete": {
+   "chunks": {
+    "count_1": 0
+   },
+   "memories": {
+    "count_1": 0
+   },
+   "claims": {
+    "count_1": 0
+   },
+   "entity_mentions": {
+    "count_1": 0
+   }
+  },
+  "after_ask": {
+   "q": "How many e-vans will GreenHaul need in 2027?",
+   "ms": 41,
+   "answer": "Recorded \u2014 GreenHaul (2025-06-10): A pilot with 3 refrigerated e-vans in Tiruppur from August 2025, funded by a state innovation grant. Founder: Farhan Ali. Mentor: Kavitha Sundar. [4]\n\nRecorded \u2014 GreenHaul (2025-11-05): Profitable electric cold-chain delivery of produce from FPOs to city retailers. [7]\n\nRecorded \u2014 GreenHaul (2025-11-05): Route planning cut empty kilometres by 30%. [8]",
+   "insufficient": null,
+   "sources": [
+    "GreenHaul \u2014 Cohort 4 kickoff",
+    "GreenHaul pilot \u2014 pause retrospective",
+    "GreenHaul pilot \u2014 pause retrospective"
+   ]
+  },
+  "pii_searchable_after": false
+ },
+ "q7": {
+  "contradictions_touching_manual": [],
+  "busfactor": [
+   [
+    "depot charging schedule",
+    "HIGH",
+    1
+   ]
+  ],
+  "m08_claims": [
+   [
+    "risk",
+    "Risk: if the charging schedule is late, morning routes are planned for vans that are not charged."
+   ]
+  ]
+ },
+ "q8": {
+  "ask_new_name": {
+   "q": "How did Fleet Charging v2 stop double-booking charging slots?",
+   "ms": 26,
+   "answer": "Stopped \u2014 GreenHaul (2026-03-02): we added a database lock on each slot booking, and double bookings stopped. [1]\n\nProblem \u2014 GreenHaul (2026-03-02): Voltline double-booked charging slots when two drivers booked within the same minute. [1]\n\nHub (2026-10-20): The fix agreed with the driver was to stop fast-charging above 40 degrees and wait in the shade. [2]",
+   "insufficient": null,
+   "sources": [
+    "Project Voltline status",
+    "GreenHaul HR driver conduct note"
+   ]
+  },
+  "ask_old_name": {
+   "q": "How did Project Voltline stop double-booking charging slots?",
+   "ms": 22,
+   "answer": "Stopped \u2014 GreenHaul (2026-03-02): we added a database lock on each slot booking, and double bookings stopped. [1]\n\nProblem \u2014 GreenHaul (2026-03-02): Voltline double-booked charging slots when two drivers booked within the same minute. [1]\n\nHub (2026-10-20): The fix agreed with the driver was to stop fast-charging above 40 degrees and wait in the shade. [2]",
+   "insufficient": null,
+   "sources": [
+    "Project Voltline status",
+    "GreenHaul HR driver conduct note"
+   ]
+  },
+  "ask_new_name_only": {
+   "q": "What problems has Fleet Charging v2 had?",
+   "ms": 27,
+   "answer": "GreenHaul (2026-03-02): Update 2026-09-01: Project Voltline is now called Fleet Charging v2. [1]",
+   "insufficient": null,
+   "sources": [
+    "Project Voltline status"
+   ]
+  }
+ },
+ "q9": [
+  {
+   "q": "What per-delivery price did GreenHaul agree with the quick-commerce partner?",
+   "ms": 31,
+   "answer": "GreenHaul (2026-11-10): Arjun Nair had a phone call with a quick-commerce partner about per-delivery pricing. [1]",
+   "insufficient": null,
+   "sources": [
+    "GreenHaul partner call log"
+   ]
+  },
+  {
+   "q": "Who approved GreenHaul's insurance provider for the vans?",
+   "ms": 27,
+   "answer": "GreenHaul (2026-10-06): Arjun Nair: Decision: from 1 November 2026 all GreenHaul vans charge overnight at the Guindy depot instead of public chargers, because public chargers cost twice as much per unit. [4]\n\nGreenHaul (2025-06-10): GreenHaul runs electric cold-chain delivery for farm produce: refrigerated e-vans collect vegetables from farmer producer organisations (FPOs) and deliver them to city retailers. [5]",
+   "insufficient": null,
+   "sources": [
+    "GreenHaul weekly meeting",
+    "GreenHaul \u2014 Cohort 4 kickoff"
+   ]
+  },
+  {
+   "q": "What did the board decide about the hub's canteen menu?",
+   "ms": 25,
+   "answer": "I don't have enough evidence in the documents you can access to answer that. Try naming the startup, the decision or the problem, or upload the document that records it.",
+   "insufficient": null,
+   "sources": []
+  }
+ ],
+ "q10": {
+  "ingest_ms": {
+   "m01": 81,
+   "m02": 193,
+   "m03": 95,
+   "m04": 64,
+   "m05": 63,
+   "m06": 71,
+   "m07": 70,
+   "m08": 72,
+   "m09": 218,
+   "m10": 74
+  },
+  "ask_ms": [
+   62,
+   31,
+   27,
+   25
+  ],
+  "radar_ms": 33
+ }
+}

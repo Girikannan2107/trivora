@@ -1,5 +1,5 @@
-/* The session lives in an HttpOnly cookie set by the API (or by the Vercel proxy in front of a
-   Databricks App), so no token is ever stored in the browser's JavaScript-readable storage. */
+/* The session lives in an HttpOnly cookie set by the API, so no token is ever stored in the
+   browser's JavaScript-readable storage. */
 const BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 export type Role = "admin" | "manager" | "mentor" | "founder";
@@ -22,13 +22,23 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function request<T>(method: string, path: string, body?: unknown, isForm = false): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
-  const res = await fetch(`${BASE}${path}`, {
-    method, headers, credentials: BASE ? "include" : "same-origin",
-    body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
-  });
+  let res: Response;
+  // On a first start the server answers 503 with Retry-After while it loads the SAMPLE data
+  // (before any handler runs, so repeating the request is safe). Wait and retry for up to ~2 minutes.
+  for (let attempt = 0; ; attempt++) {
+    res = await fetch(`${BASE}${path}`, {
+      method, headers, credentials: BASE ? "include" : "same-origin",
+      body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+    });
+    const retry = Number(res.headers.get("Retry-After"));
+    if (res.status !== 503 || !retry || attempt >= 30) break;
+    await sleep(Math.min(Math.max(retry, 1), 10) * 1000);
+  }
   if (res.status === 401 && !path.startsWith("/api/auth/")) onUnauthorized();
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;

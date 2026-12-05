@@ -28,8 +28,8 @@ def test_login_cookie_header_and_guards(client):
     client.cookies.clear()
     token = r.json()["token"]
     assert client.get("/api/auth/me", headers={"X-Echo-Session": token}).status_code == 200  # proxy header
-    # Databricks puts its own token in Authorization; Echo must still read X-Echo-Session
-    h = {"X-Echo-Session": token, "Authorization": "Bearer databricks-platform-token"}
+    # another Authorization header (e.g. from a platform) must not hide X-Echo-Session
+    h = {"X-Echo-Session": token, "Authorization": "Bearer some-platform-token"}
     assert client.get("/api/auth/me", headers=h).json()["role"] == "founder"
 
 
@@ -43,7 +43,7 @@ def test_role_guards(client, founder, mentor, manager, admin):
 
 def test_seeded_memory(client, manager):
     docs = client.get("/api/documents", headers=manager).json()["items"]
-    assert len(docs) == 25 and all(d["stage"] == "Ready" for d in docs)
+    assert len(docs) == 29 and all(d["stage"] == "Ready" for d in docs)  # 25 + 4 SAMPLE docs for F1–F5
     cem = client.get("/api/cemetery", headers=manager).json()
     assert {c["reason"] for c in cem} == {"technical", "funding", "unknown"}
     tl = client.get("/api/memory/timeline?startup=PayKirana", headers=manager).json()["items"]

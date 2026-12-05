@@ -11,15 +11,15 @@ import re
 from functools import lru_cache
 from typing import List
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VERSION = "3.0.0"
 
 
 def _default_database_url() -> str:
-    # Serverless hosts (Vercel, Databricks Apps) only allow writes under /tmp, and wipe it on restart.
-    if os.environ.get("VERCEL") or os.environ.get("DATABRICKS_APP_NAME"):
+    # Serverless hosts (Vercel) only allow writes under /tmp, and wipe it on restart.
+    if os.environ.get("VERCEL"):
         return "sqlite:////tmp/echo.db"
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return "sqlite:///" + os.path.join(here, "echo.db")
@@ -27,6 +27,27 @@ def _default_database_url() -> str:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _clean_env(cls, data):
+        """Hosting dashboards make it easy to save "true " or "\"postgres://…\"" or an empty number.
+        Strip spaces and wrapping quotes, and treat an empty value as "use the default" instead of
+        failing at import (which takes the whole app down)."""
+        if not isinstance(data, dict):
+            return data
+        out = {}
+        for k, v in data.items():
+            if isinstance(v, str):
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                    v = v[1:-1].strip()
+                if v == "":
+                    field = cls.model_fields.get(k) or cls.model_fields.get(str(k).upper())
+                    if field is not None and field.annotation is not str:
+                        continue
+            out[k] = v
+        return out
 
     APP_NAME: str = "Echo"
     ORG_NAME: str = "Incubation Hub"
@@ -37,9 +58,15 @@ class Settings(BaseSettings):
     SHOW_DEMO_LOGINS: bool = True
     DEMO_PASSWORD: str = "echo2026"
 
-    # Persistence: any SQLAlchemy URL. Postgres (Supabase, Neon, Databricks Lakebase) for a shared
+    # Persistence: any SQLAlchemy URL. Postgres (Supabase, Neon) for a shared
     # deployment; SQLite otherwise.
     DATABASE_URL: str = ""
+    # Names the Vercel database integrations (Supabase, Neon / Vercel Postgres) set automatically
+    POSTGRES_URL: str = ""
+    POSTGRES_URL_NON_POOLING: str = ""
+    # Vercel without Postgres: every function has its own temporary SQLite file, so data and sign-ins
+    # are lost or differ between requests. Allowed only when this is set (quick throw-away demos).
+    ALLOW_EPHEMERAL_DB: bool = False
 
     # Sessions. SESSION_SECRET (or the older JWT_SECRET) must be set in production.
     SESSION_SECRET: str = ""
@@ -72,8 +99,7 @@ class Settings(BaseSettings):
     TRANSLATOR_API_KEY: str = ""
     TRANSLATOR_USER_ID: str = ""
 
-    # Run tracking: always recorded in Echo's own database. Mirrored to MLflow when set; the value
-    # "databricks" uses the workspace's managed MLflow with the app's own service principal.
+    # Run tracking: always recorded in Echo's own database. Mirrored to an MLflow tracking server when set.
     MLFLOW_TRACKING_URI: str = ""
     MLFLOW_TRACKING_TOKEN: str = ""
     MLFLOW_TRACKING_USERNAME: str = ""
@@ -87,10 +113,25 @@ class Settings(BaseSettings):
 
     @property
     def database_url(self) -> str:
-        url = (self.DATABASE_URL or "").strip()
+        url = (self.DATABASE_URL or self.POSTGRES_URL or self.POSTGRES_URL_NON_POOLING or "").strip()
         if not url:
             return _default_database_url()
-        return re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
+        url = re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
+        if "?" in url:  # integrations add options libpq rejects (e.g. supa=…, pgbouncer=true)
+            base, _, query = url.partition("?")
+            keep = [kv for kv in query.split("&") if kv and kv.split("=", 1)[0].lower() not in
+                    {"supa", "pgbouncer", "schema", "connection_limit", "pool_timeout", "statement_cache_size"}]
+            url = base + ("?" + "&".join(keep) if keep else "")
+        return url
+
+    @property
+    def on_vercel(self) -> bool:
+        return bool(os.environ.get("VERCEL"))
+
+    @property
+    def is_production(self) -> bool:
+        """APP_ENV=production, or any public Vercel deployment (production or preview)."""
+        return self.APP_ENV == "production" or os.environ.get("VERCEL_ENV", "") in ("production", "preview")
 
     @property
     def is_ephemeral_store(self) -> bool:
@@ -116,9 +157,6 @@ class Settings(BaseSettings):
     def translator_configured(self) -> bool:
         return bool(self.TRANSLATOR_API_URL and self.TRANSLATOR_API_KEY)
 
-    @property
-    def on_databricks(self) -> bool:
-        return bool(os.environ.get("DATABRICKS_APP_NAME"))
 
 
 @lru_cache()

@@ -1,12 +1,11 @@
 """Echo API — organisational memory for a college incubation hub.
 
-Served by uvicorn (local, Docker), as a Databricks App (``backend/app.yaml``) or by Vercel's Python
-runtime (``api/index.py``). Every knowledge read goes through :mod:`app.access`, so the caller's
+Served by Vercel's Python runtime (``api/index.py``) in production, and by uvicorn locally or in
+Docker. Every knowledge read goes through :mod:`app.access`, so the caller's
 visibility scope is applied in SQL before retrieval, discovery, graph expansion or any LLM call.
 
-Sessions travel in an HttpOnly ``echo_session`` cookie; a proxy (the Vercel front end in front of a
-Databricks App, whose ``Authorization`` header carries the platform token) forwards the same token
-in ``X-Echo-Session``.
+Sessions travel in an HttpOnly ``echo_session`` cookie (or, for scripts and tests, in the
+``X-Echo-Session`` header).
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import (access, ask as ask_mod, cemetery, db, discovery, governance, memory, overview, pipeline, retrieval,
+from . import (access, features, layer, ask as ask_mod, cemetery, db, discovery, governance, memory, overview, pipeline, retrieval,
                review, tracking)
 from .config import VERSION, get_settings
 from .governance import audit_event, log
@@ -43,22 +42,79 @@ _ready = threading.Event()
 _ready_lock = threading.Lock()
 
 
-def ensure_ready() -> None:
-    """Create tables and load the SAMPLE dataset once per process (serverless cold starts included)."""
+class StartupConfigError(RuntimeError):
+    """A setting the operator must fix. The message names settings only, never values."""
+
+
+def ensure_ready(budget_s: float = 40.0) -> None:
+    """Create tables and load the SAMPLE dataset once per process (serverless cold starts included).
+    Loading runs in slices of ``budget_s`` seconds and raises SeedInProgress until it is complete."""
     if _ready.is_set():
         return
     with _ready_lock:
         if _ready.is_set():
             return
+        if settings.is_production and len(settings.SESSION_SECRET or settings.JWT_SECRET or "") < 32:
+            # without it, sessions would be signed with a public default and could be forged
+            raise StartupConfigError("SESSION_SECRET is not set. Add a random value of at least 32 characters "
+                                     "in Vercel → Settings → Environment Variables, then redeploy.")
+        if settings.on_vercel and settings.database_url.startswith("sqlite") and not settings.ALLOW_EPHEMERAL_DB:
+            raise StartupConfigError("DATABASE_URL is not set. On Vercel each function has its own temporary disk, "
+                                     "so Echo needs a Postgres database (Supabase or Neon): add DATABASE_URL in "
+                                     "Vercel → Settings → Environment Variables, then redeploy.")
         db.get_engine()
         if settings.AUTO_SEED_DEMO:
-            from .seed import seed_if_empty
+            from .seed import SeedInProgress, seed_step
 
             try:
-                seed_if_empty()
+                done = seed_step(budget_s)
             except Exception as exc:  # keep the API up; the admin console shows the error
                 log("ERROR", "seed", f"{type(exc).__name__}: {exc}"[:500])
+                done = True
+            if not done:
+                raise SeedInProgress("Echo is loading its SAMPLE data for the first time.")
         _ready.set()
+
+
+# Long-running servers (Docker, `make dev-api`) start loading the SAMPLE data in the background as soon
+# as the process starts (run_app.py sets ECHO_BACKGROUND_SEED), instead of inside the first request.
+_BACKGROUND_SEED = os.environ.get("ECHO_BACKGROUND_SEED", "").lower() in ("1", "true", "yes")
+READY_WAIT_SECONDS = 20.0
+_start_error: Dict[str, str] = {}
+LOADING_DETAIL = "Echo is loading its SAMPLE data for the first time. This page retries by itself in a few seconds."
+
+
+def _safe_message(exc: BaseException) -> str:
+    if isinstance(exc, (db.SchemaMismatch, StartupConfigError)):
+        return str(exc)  # names settings, tables and columns only, never credentials
+    return f"Echo could not start ({type(exc).__name__}). Check DATABASE_URL and the server logs."
+
+
+def _background_ready() -> None:
+    import sys
+    import time as _time
+    import traceback
+
+    from .seed import SeedInProgress
+
+    while True:
+        try:
+            ensure_ready(budget_s=1e9)
+            return
+        except SeedInProgress:
+            _time.sleep(2)  # another process holds the loading lock
+        except Exception as exc:  # e.g. DATABASE_URL unreachable: say so instead of "still loading" forever
+            _start_error["detail"] = type(exc).__name__
+            _start_error["message"] = _safe_message(exc)
+            print("Echo start-up failed (database or seed):", file=sys.stderr)  # shown in the server logs
+            traceback.print_exc()
+            return
+
+
+@app.on_event("startup")
+def _start_background_seed() -> None:
+    if _BACKGROUND_SEED and not _ready.is_set():
+        threading.Thread(target=_background_ready, name="echo-seed", daemon=True).start()
 
 
 @app.middleware("http")
@@ -66,7 +122,25 @@ async def _init_and_headers(request: Request, call_next):
     if request.url.path.startswith("/api") and request.url.path != "/api/health":
         from starlette.concurrency import run_in_threadpool
 
-        await run_in_threadpool(ensure_ready)
+        if _BACKGROUND_SEED:
+            if _start_error and not _ready.is_set():
+                return JSONResponse({"detail": _start_error["message"]}, status_code=503)
+            if not await run_in_threadpool(_ready.wait, READY_WAIT_SECONDS):
+                return JSONResponse({"detail": LOADING_DETAIL}, status_code=503,
+                                    headers={"Retry-After": "5", "Cache-Control": "no-store"})
+        else:
+            from .seed import SeedInProgress
+
+            try:
+                await run_in_threadpool(ensure_ready)
+            except SeedInProgress:
+                return JSONResponse({"detail": LOADING_DETAIL}, status_code=503,
+                                    headers={"Retry-After": "3", "Cache-Control": "no-store"})
+            except Exception as exc:  # noqa: BLE001 — answer clearly instead of a bare 500
+                import traceback
+
+                traceback.print_exc()
+                return JSONResponse({"detail": _safe_message(exc)}, status_code=503, headers={"Cache-Control": "no-store"})
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -181,7 +255,8 @@ class UserUpdate(BaseModel):
 
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
-    return {"status": "ok", "service": "echo", "version": VERSION}
+    return {"status": "ok", "service": "echo", "version": VERSION, "ready": _ready.is_set(),
+            **({"start_failed": _start_error["detail"]} if _start_error else {})}
 
 
 @app.get("/api/meta")
@@ -207,7 +282,7 @@ def meta() -> Dict[str, Any]:
 
 def _set_session(response: Response, token: str) -> None:
     response.set_cookie(SESSION_COOKIE, token, max_age=settings.TOKEN_HOURS * 3600, httponly=True,
-                        secure=settings.COOKIE_SECURE or settings.APP_ENV == "production", samesite="lax", path="/")
+                        secure=settings.COOKIE_SECURE or settings.is_production or settings.on_vercel, samesite="lax", path="/")
 
 
 @app.post("/api/auth/login")
@@ -317,14 +392,14 @@ async def upload(file: UploadFile = File(...), title: str = Form(""), startup: s
 
     doc = await run_in_threadpool(pipeline.ingest, user, file.filename or "upload", data, title, startup or None,
                                   visibility, doc_date or None)
-    return {k: v for k, v in doc.items() if k not in ("raw_text", "text")}
+    return _with_f4(user, {k: v for k, v in doc.items() if k not in ("raw_text", "text")})
 
 
 @app.post("/api/documents/text")
 def upload_text(body: TextUpload, user=Anyone):
     doc = pipeline.ingest(user, f"{body.title[:80]}.md", body.text.encode(), body.title, body.startup,
                           body.visibility, body.doc_date)
-    return {k: v for k, v in doc.items() if k not in ("raw_text", "text")}
+    return _with_f4(user, {k: v for k, v in doc.items() if k not in ("raw_text", "text")})
 
 
 @app.get("/api/documents/{doc_id}")
@@ -381,7 +456,85 @@ def chunk_get(chunk_id: str, user=Anyone):
 
 @app.post("/api/ask")
 def ask(body: AskBody, user=Anyone):
-    return ask_mod.ask(user, body.question, body.conversation_id, body.as_of, body.startup, body.baseline)
+    res = ask_mod.ask(user, body.question, body.conversation_id, body.as_of, body.startup, body.baseline)
+    if not body.baseline:  # new sections are attached beside the unchanged answer
+        res["extras"] = features.side_outputs(user, body.question)
+    return res
+
+
+# ---- F1–F5 (shared knowledge layer) -------------------------------------------------------------
+
+def _with_f4(user: Dict[str, Any], doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach the F4 extraction report to an upload response (the existing fields are unchanged)."""
+    if doc.get("stage") == "Ready":
+        try:
+            doc["f4"] = features.document_report(user, doc["id"])
+        except HTTPException:
+            pass
+    return doc
+
+
+class DraftBody(BaseModel):
+    text: str = Field(max_length=8000)
+    session_id: str = Field("default", max_length=64)
+    paused: bool = False
+
+
+class DismissBody(BaseModel):
+    claim_id: str = Field(max_length=64)
+    session_id: str = Field("default", max_length=64)
+
+
+class AssistBody(BaseModel):
+    event: str
+    text: str = Field("", max_length=8000)
+    doc_id: Optional[str] = None
+    session_id: str = Field("default", max_length=64)
+    paused: bool = False
+    as_of: Optional[str] = None
+
+
+@app.post("/api/radar")
+def radar(body: DraftBody, user=Anyone):
+    return features.radar(user, body.text, body.session_id, body.paused)
+
+
+@app.post("/api/radar/dismiss")
+def radar_dismiss(body: DismissBody, user=Anyone):
+    return features.dismiss(user, body.session_id, body.claim_id)
+
+
+@app.post("/api/assist")
+def assist(body: AssistBody, user=Anyone):
+    return features.assist(user, body.event, body.text, body.doc_id, body.session_id, body.paused, body.as_of)
+
+
+@app.get("/api/autopsy")
+def autopsy(q: str, user=Anyone):
+    return features.autopsy(user, q)
+
+
+@app.get("/api/busfactor")
+def busfactor(q: str = "", user=Anyone):
+    return features.bus_factor(user, q)
+
+
+@app.get("/api/replay")
+def replay(topic: str, date_from: Optional[str] = None, date_to: Optional[str] = None, as_of: Optional[str] = None,
+           user=Anyone):
+    return features.replay(user, topic, date_from, date_to, as_of)
+
+
+@app.get("/api/layer/documents/{doc_id}/report")
+def layer_report(doc_id: str, user=Anyone):
+    return features.document_report(user, doc_id)
+
+
+@app.get("/api/layer/claims")
+def layer_claims(kind: str = "", current_only: bool = False, user=Anyone):
+    scope = access.scope_of(user)
+    rows = layer.claims(scope, where=[db.claims.c.kind == kind] if kind else [])
+    return layer.current(rows) if current_only else rows
 
 
 @app.get("/api/conversations")
@@ -418,6 +571,8 @@ def memory_timeline(startup: str = "", kind: str = "", as_of: str = "", user=Any
 
 @app.get("/api/memory/facts")
 def memory_facts(as_of: str, startup: str = "", user=Anyone):
+    if not as_of.strip():
+        raise HTTPException(400, "as_of must be a date (YYYY-MM-DD).")
     return memory.facts_as_of(access.scope_of(user), as_of, startup or None)
 
 
@@ -691,7 +846,7 @@ def admin_export(user=Admin) -> Response:
                     headers={"Content-Disposition": 'attachment; filename="echo-export.json"'})
 
 
-# ---- optional: serve the built front end (Docker / all-in-one Databricks App) --------------
+# ---- optional: serve the built front end (Docker / local; on Vercel the CDN serves it) --------------
 
 STATIC_DIR = Path(os.environ.get("ECHO_STATIC_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 

@@ -11,8 +11,7 @@ One sign-in; the account's role decides what opens:
   no knowledge decisions.
 
 A session token travels in an HttpOnly ``echo_session`` cookie (same-origin deployments) or in the
-``X-Echo-Session`` header (the Vercel proxy in front of a Databricks App, where the
-``Authorization`` header carries the Databricks token).
+``X-Echo-Session`` header (scripts and tests), which wins over any ``Authorization`` header.
 """
 
 from __future__ import annotations
@@ -160,7 +159,7 @@ def _candidate_tokens(request: Request) -> list:
         out.append(request.cookies[SESSION_COOKIE])
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
-        out.append(auth[7:].strip())  # local tools; on Databricks this is the platform token and fails to verify
+        out.append(auth[7:].strip())  # local tools
     return out
 
 
