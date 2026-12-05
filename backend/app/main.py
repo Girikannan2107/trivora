@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import (access, ask as ask_mod, cemetery, db, discovery, governance, memory, overview, pipeline, retrieval,
+from . import (access, features, layer, ask as ask_mod, cemetery, db, discovery, governance, memory, overview, pipeline, retrieval,
                review, tracking)
 from .config import VERSION, get_settings
 from .governance import audit_event, log
@@ -317,14 +317,14 @@ async def upload(file: UploadFile = File(...), title: str = Form(""), startup: s
 
     doc = await run_in_threadpool(pipeline.ingest, user, file.filename or "upload", data, title, startup or None,
                                   visibility, doc_date or None)
-    return {k: v for k, v in doc.items() if k not in ("raw_text", "text")}
+    return _with_f4(user, {k: v for k, v in doc.items() if k not in ("raw_text", "text")})
 
 
 @app.post("/api/documents/text")
 def upload_text(body: TextUpload, user=Anyone):
     doc = pipeline.ingest(user, f"{body.title[:80]}.md", body.text.encode(), body.title, body.startup,
                           body.visibility, body.doc_date)
-    return {k: v for k, v in doc.items() if k not in ("raw_text", "text")}
+    return _with_f4(user, {k: v for k, v in doc.items() if k not in ("raw_text", "text")})
 
 
 @app.get("/api/documents/{doc_id}")
@@ -381,7 +381,85 @@ def chunk_get(chunk_id: str, user=Anyone):
 
 @app.post("/api/ask")
 def ask(body: AskBody, user=Anyone):
-    return ask_mod.ask(user, body.question, body.conversation_id, body.as_of, body.startup, body.baseline)
+    res = ask_mod.ask(user, body.question, body.conversation_id, body.as_of, body.startup, body.baseline)
+    if not body.baseline:  # new sections are attached beside the unchanged answer
+        res["extras"] = features.side_outputs(user, body.question)
+    return res
+
+
+# ---- F1–F5 (shared knowledge layer) -------------------------------------------------------------
+
+def _with_f4(user: Dict[str, Any], doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach the F4 extraction report to an upload response (the existing fields are unchanged)."""
+    if doc.get("stage") == "Ready":
+        try:
+            doc["f4"] = features.document_report(user, doc["id"])
+        except HTTPException:
+            pass
+    return doc
+
+
+class DraftBody(BaseModel):
+    text: str = Field(max_length=8000)
+    session_id: str = Field("default", max_length=64)
+    paused: bool = False
+
+
+class DismissBody(BaseModel):
+    claim_id: str = Field(max_length=64)
+    session_id: str = Field("default", max_length=64)
+
+
+class AssistBody(BaseModel):
+    event: str
+    text: str = Field("", max_length=8000)
+    doc_id: Optional[str] = None
+    session_id: str = Field("default", max_length=64)
+    paused: bool = False
+    as_of: Optional[str] = None
+
+
+@app.post("/api/radar")
+def radar(body: DraftBody, user=Anyone):
+    return features.radar(user, body.text, body.session_id, body.paused)
+
+
+@app.post("/api/radar/dismiss")
+def radar_dismiss(body: DismissBody, user=Anyone):
+    return features.dismiss(user, body.session_id, body.claim_id)
+
+
+@app.post("/api/assist")
+def assist(body: AssistBody, user=Anyone):
+    return features.assist(user, body.event, body.text, body.doc_id, body.session_id, body.paused, body.as_of)
+
+
+@app.get("/api/autopsy")
+def autopsy(q: str, user=Anyone):
+    return features.autopsy(user, q)
+
+
+@app.get("/api/busfactor")
+def busfactor(q: str = "", user=Anyone):
+    return features.bus_factor(user, q)
+
+
+@app.get("/api/replay")
+def replay(topic: str, date_from: Optional[str] = None, date_to: Optional[str] = None, as_of: Optional[str] = None,
+           user=Anyone):
+    return features.replay(user, topic, date_from, date_to, as_of)
+
+
+@app.get("/api/layer/documents/{doc_id}/report")
+def layer_report(doc_id: str, user=Anyone):
+    return features.document_report(user, doc_id)
+
+
+@app.get("/api/layer/claims")
+def layer_claims(kind: str = "", current_only: bool = False, user=Anyone):
+    scope = access.scope_of(user)
+    rows = layer.claims(scope, where=[db.claims.c.kind == kind] if kind else [])
+    return layer.current(rows) if current_only else rows
 
 
 @app.get("/api/conversations")

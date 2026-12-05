@@ -39,3 +39,10 @@ This builds a fresh SQLite database with the SAMPLE dataset (27 documents, 5 sta
 * **The baseline is better on the evidence decision** (100% vs. 96%). The miss is `h05`: a founder asks about mentor-council notes they cannot see, and Echo answers from the programme handbook instead of saying it lacks evidence. Nothing leaks, but the answer is off-target.
 * **Citation precision is 69%.** Echo often adds a second, related passage (for example, the superseded decision). It is useful context, but it is not in the expected list.
 * **LLM paths** (extraction, judging, answers) are covered by stubbed tests (`backend/tests/test_llm_paths.py`) only. Live Gemma results have not been measured. Run `make eval` again with the keys set, and compare.
+
+## F1–F5 (added later)
+
+* `pytest backend/tests/test_features.py` runs acceptance tests T1–T7 (hub versions; see docs/FEATURES_F1_F5.md). All pass.
+* T7 / `python -m app.regression --check` confirms that every existing output on the SAMPLE set is unchanged.
+* The F1–F5 leak test finds 0 leaks in 204 checks.
+* Honest limits: the F4 patterns were written alongside the SAMPLE documents they are tested on, so T1–T6 show the features work as designed, not how well they generalise. Radar precision was checked on only 4 unrelated drafts.

@@ -32,6 +32,9 @@
 | `governance.py` | Audit log (append-only, hash-chained, CSV export) and tunable settings. |
 | `tracking.py` | Runs with steps, params and metrics; MLflow mirroring (Databricks M2M token). |
 | `evaluate.py` | Answers, citations, baseline, recall@5, discovery, memory and leak checks. Also a CLI. |
+| `layer.py` | Shared knowledge layer (entities, claims, edges) and F4 extraction: actions, rules, risks, ownership, departures, implicit supersession, missed actions. |
+| `features.py` | F1 radar, F2a guardrail, F2b autopsy, F3 bus factor, F5 replay, the section-3 router and the section-9 envelope with self-check. |
+| `regression.py` | Frozen snapshot of the existing outputs; `--check` fails on any change. |
 | `seed.py` | SAMPLE dataset, demo accounts, replay of manager review actions. |
 
 ## Data model (main tables)
@@ -48,6 +51,7 @@
 | `discoveries`, `notifications` | forgotten-knowledge matches (and rejected look-alikes); alerts |
 | `conversations`, `messages` | Ask Echo history |
 | `runs`, `llm_calls` | tracked pipeline runs with steps; model usage and cost |
+| `entities`, `entity_mentions`, `claims`, `layer_edges` | the shared knowledge layer for F1–F5 |
 | `audit`, `syslog`, `app_settings` | hash-chained audit log; system log; tunable thresholds |
 
 ## Trust boundaries

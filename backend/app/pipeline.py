@@ -170,6 +170,16 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
                     st["counts"] = discovery.run_for_document(doc_id, user)
                 else:
                     st["status"] = "skipped"
+            with run.step("claims (F4)") as st:  # added after every existing step; never fails ingestion
+                try:
+                    from . import features
+
+                    rep = features.extraction_report(doc_id)
+                    st["counts"] = rep.get("counts", {})
+                    st["detail"] = rep.get("summary", "")[:300]
+                except Exception as exc:  # noqa: BLE001 — the existing steps above have already succeeded
+                    st["status"], st["detail"] = "failed", f"F4 extractor: {exc}"[:300]
+                    log("WARN", "layer", f"{doc['title']}: {exc}"[:500])
             run.log_metrics({"chunks": len(rows), "units": len(mem_rows)})
     except Exception as exc:
         msg = str(exc.detail) if isinstance(exc, HTTPException) else f"{exc}"
@@ -182,6 +192,9 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
 
 
 def _clear_derived(doc_id: str) -> None:
+    from . import layer
+
+    layer.clear_document(doc_id)
     mem_ids = [m["id"] for m in db.rows(db.select(db.memories.c.id).where(db.memories.c.document_id == doc_id))]
     if mem_ids:
         db.execute(db.delete(db.edges).where(db.or_(db.edges.c.source_id.in_(mem_ids),
@@ -254,6 +267,12 @@ def edit_chunk(user: Dict[str, Any], chunk_id: str, text: str, note: str = "") -
         text=text, edited=True, embedding=vec, embed_signature=sig,
         phrases=retrieval.phrases_of(f"{c['section']}\n{text}")))
     retrieval.invalidate()
+    try:  # F4 re-runs on an edited document (its own tables only)
+        from . import features
+
+        features.extraction_report(doc["id"])
+    except Exception as exc:  # noqa: BLE001
+        log("WARN", "layer", f"chunk edit re-extract: {exc}"[:500])
     audit_event(user["username"], user["role"], "chunk.edit", f"{doc['title']} #{c['ord']}", c["text"][:200], text[:200])
     return db.one(db.select(db.chunks).where(db.chunks.c.id == chunk_id))
 

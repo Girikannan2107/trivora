@@ -43,7 +43,7 @@ def test_role_guards(client, founder, mentor, manager, admin):
 
 def test_seeded_memory(client, manager):
     docs = client.get("/api/documents", headers=manager).json()["items"]
-    assert len(docs) == 25 and all(d["stage"] == "Ready" for d in docs)
+    assert len(docs) == 29 and all(d["stage"] == "Ready" for d in docs)  # 25 + 4 SAMPLE docs for F1–F5
     cem = client.get("/api/cemetery", headers=manager).json()
     assert {c["reason"] for c in cem} == {"technical", "funding", "unknown"}
     tl = client.get("/api/memory/timeline?startup=PayKirana", headers=manager).json()["items"]

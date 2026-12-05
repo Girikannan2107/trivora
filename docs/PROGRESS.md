@@ -15,6 +15,8 @@
 - Deployment: Databricks App bundle, Vercel proxy, Docker and docker-compose, `.env.example`.
 - README with screenshots and an architecture diagram; architecture, decisions, evaluation, deployment and disclosure docs.
 
+- F1–F5 on a shared knowledge layer: Draft Radar, guardrail, decision autopsy, bus factor, action extractor with missed-action check, project replay. Acceptance tests T1–T7 pass; the regression snapshot of every existing output is unchanged. See docs/FEATURES_F1_F5.md.
+
 ## Not yet verified
 - A deployment to a real Databricks workspace and Vercel project (needs the owner's credentials).
 - Live Gemma, Gemini-embedding and Sarvam calls.

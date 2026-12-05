@@ -27,6 +27,11 @@ Echo reads those documents and keeps:
 | 📡 | **Forgotten Knowledge Discovery**: when a new problem or idea arrives, Echo searches every startup's history for the same *mechanism*, not just the same words. Look-alikes are rejected with a reason | Forgotten Knowledge |
 | 🪦 | **Knowledge Cemetery**: stopped ideas, features and pilots: what was tried, why it stopped, what worked, reusable assets, *what changed since*, and whether it is viable now | Knowledge Cemetery |
 | 🔒 | **Leak-safe by design**: private / shared / programme visibility, filtered in the SQL query *before* retrieval, discovery, graph expansion or any model call | everywhere |
+| ⚡ | **Draft Radar (F1 + F2a)**: while you type a decision or issue, Echo recalls a past problem with the same mechanism and its fix, and warns when a draft reuses a superseded value or reverses a decision | Draft Radar |
+| 🔬 | **Decision autopsy (F2b)**: for "why did we…" questions, it lays out context, alternatives, what happened, a verdict (reversed / held up …) and the lesson, beside the unchanged answer | Ask Echo |
+| 🚌 | **Bus factor (F3)**: who still knows each system or policy. A person counts as departed only when a document says so | Bus Factor |
+| 📋 | **Action extractor (F4)**: on upload, extracts actions with a named owner and a due date (relative dates use the document's date), and flags actions that a later document shows were missed | Library |
+| ⏪ | **Project replay (F5)**: a project's decisions, rollouts, blockers and reversals in order, plus the state on any date | Project Replay |
 | 🛠️ | **Knowledge-base operations**: hybrid search, chunk viewing and editing with revisions, reprocessing, re-embedding, role-based access, a hash-chained audit log, run tracking and evaluation | Library, Admin |
 
 ## Screens
@@ -40,6 +45,10 @@ Echo reads those documents and keeps:
 | <img src="docs/images/timeline.png" alt="Decision timeline" /> | <img src="docs/images/review.png" alt="Review inbox" /> |
 | **Knowledge Library** | **Admin · Evaluation** |
 | <img src="docs/images/library.png" alt="Knowledge library" /> | <img src="docs/images/admin-evaluation.png" alt="Evaluation page" /> |
+| **Draft Radar (F1 + F2a)** | **Project Replay (F5)** |
+| <img src="docs/images/f1-f2-draft-radar.png" alt="Draft radar with a déjà-vu alert and a guardrail warning" /> | <img src="docs/images/f5-project-replay.png" alt="Project replay with a snapshot date" /> |
+| **Bus Factor (F3)** | **Action extractor in the Library (F4)** |
+| <img src="docs/images/f3-bus-factor.png" alt="Bus factor table" /> | <img src="docs/images/f4-claims-report.png" alt="Claims and actions extracted from a document" /> |
 | **Admin · Engines** | **Admin · Flow Track (runs)** |
 | <img src="docs/images/admin-engines.png" alt="Engines page" /> | <img src="docs/images/admin-flowtrack.png" alt="Flow track page" /> |
 | **Admin · Users & Access** | **Admin · Audit Log** |
@@ -54,7 +63,7 @@ Echo reads those documents and keeps:
 * **Data in Postgres**: Supabase or Databricks Lakebase. SQLite is used for local runs and quick demos.
 * **Models are optional**: Gemma for extraction, judging and answers, Gemini embeddings, Sarvam translation for Indian languages. Each model reply is validated, and each feature has a heuristic fallback, so the whole product runs, and is evaluated, with no keys at all.
 
-More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For how F1–F5 were added without changing the existing features, step by step, see [docs/FEATURES_F1_F5.md](docs/FEATURES_F1_F5.md).
 
 ### How a document becomes memory
 
@@ -136,6 +145,8 @@ Run with `make eval`. The full report is in [docs/EVALUATION_REPORT.md](docs/EVA
 | Forgotten-knowledge cases fully right (incl. look-alikes to reject) | 10 / 10 | n/a |
 | Supersede · contradiction · cemetery reason | 1/1 · 1/1 · 3/3 | n/a |
 | **Leak test**: every user × every document × every feature | **0 leaks in 774 checks** | n/a |
+| Leak test for F1–F5 (claims, entities, radar, autopsy, bus factor, replay) | **0 leaks in 204 checks** | n/a |
+| Acceptance tests T1–T7 for F1–F5, incl. regression of every existing answer | **7 / 7 pass** | n/a |
 
 These are honest numbers on a small, hand-built set. Some generic fixes were made after the held-out results were seen, so treat the held-out split as optimistic. The one miss (`h05`) is a founder asking about mentor-council notes they may not read: Echo answers from the programme handbook instead of saying it lacks evidence. The data stayed hidden, but the answer is still wrong.
 
@@ -149,7 +160,7 @@ frontend/           React web app (Vite, Tailwind, lucide icons)
 api/index.py        Vercel function: Databricks proxy, or the whole API (all-in-one mode)
 deploy/databricks/  app.yaml for the Databricks App
 scripts/            build_databricks_app.sh
-data/sample/        SAMPLE dataset: 27 documents, 5 startups, users, expected results
+data/sample/        SAMPLE dataset: 31 documents, 5 startups, users, expected results
 eval/               evaluation questions and discovery cases
 docs/               architecture, decisions, progress, evaluation report, images
 ```
