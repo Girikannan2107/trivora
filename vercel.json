@@ -1,8 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "cd frontend && npm ci",
-  "buildCommand": "cd frontend && npm run build",
+  "installCommand": "cd frontend && unset npm_config_cache_dir NPM_CONFIG_CACHE_DIR && npm ci",
+  "buildCommand": "cd frontend && unset npm_config_cache_dir NPM_CONFIG_CACHE_DIR && npm run build",
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.py": {
