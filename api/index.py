@@ -22,12 +22,16 @@ import threading
 
 BACKEND_URL = os.environ.get("ECHO_BACKEND_URL", "").strip().rstrip("/")
 
-if not BACKEND_URL:
-    BACKEND = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend")
-    if BACKEND not in sys.path:
-        sys.path.insert(0, BACKEND)
-    from app.main import app  # noqa: E402,F401
-else:
+
+def _build_app():
+    if not BACKEND_URL:
+        BACKEND = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend")
+        if BACKEND not in sys.path:
+            sys.path.insert(0, BACKEND)
+        from app.main import app as _local_app  # noqa: E402
+
+        return _local_app
+
     import httpx
     from starlette.applications import Starlette
     from starlette.requests import Request
@@ -103,4 +107,7 @@ else:
             resp.delete_cookie(COOKIE, path="/")
         return resp
 
-    app = Starlette(routes=[Route("/{path:path}", proxy, methods=["GET", "POST", "PUT", "PATCH", "DELETE"])])
+    return Starlette(routes=[Route("/{path:path}", proxy, methods=["GET", "POST", "PUT", "PATCH", "DELETE"])])
+
+
+app = _build_app()
