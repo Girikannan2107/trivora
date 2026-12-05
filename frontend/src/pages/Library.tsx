@@ -125,7 +125,8 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
             <RadarPanel text={text} compact />
           </>
         )}
-        <label className="block"><span className="lbl">Title {mode === "file" && "(optional)"}</span><input className="inp w-full mt-1" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label className="block"><span className="lbl">Title (optional)</span><input className="inp w-full mt-1" value={title} onChange={(e) => setTitle(e.target.value)}
+          placeholder={mode === "file" ? "Taken from the file name if left blank" : "Taken from the first line if left blank"} /></label>
         <div className="grid grid-cols-2 gap-3">
           <label className="block"><span className="lbl">Startup</span>
             <select className="inp w-full mt-1" value={startup} onChange={(e) => setStartup(e.target.value)} disabled={user.role === "founder"}>

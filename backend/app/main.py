@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -150,6 +151,32 @@ async def _init_and_headers(request: Request, call_next):
     return response
 
 
+_FIELD_NAMES = {"title": "Title", "text": "Text", "doc_date": "Document date", "visibility": "Who can read it",
+                "startup": "Startup", "question": "Question", "username": "Username", "password": "Password",
+                "full_name": "Full name", "draft": "Draft"}
+
+
+def _readable(err: Dict[str, Any]) -> str:
+    field = next((str(x) for x in reversed(err.get("loc") or []) if not isinstance(x, int)), "")
+    name = _FIELD_NAMES.get(field, field.replace("_", " ").capitalize() or "Request")
+    ctx, kind = err.get("ctx") or {}, err.get("type", "")
+    if kind == "string_too_short":
+        return f"{name} must be at least {ctx.get('min_length')} characters."
+    if kind == "string_too_long":
+        return f"{name} must be at most {ctx.get('max_length')} characters."
+    if kind == "missing":
+        return f"{name} is required."
+    if kind == "string_pattern_mismatch" and field.endswith("date"):
+        return f"{name} must be a date (YYYY-MM-DD)."
+    return f"{name}: {err.get('msg', 'is not valid')}."
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(_: Request, exc: RequestValidationError):
+    """Plain sentences ("Text must be at least 20 characters.") instead of raw validator output."""
+    return JSONResponse(status_code=422, content={"detail": " ".join(dict.fromkeys(_readable(e) for e in exc.errors()))})
+
+
 @app.exception_handler(ValueError)
 async def _value_error(_: Request, exc: ValueError):
     return JSONResponse(status_code=422, content={"detail": str(exc)})
@@ -181,7 +208,7 @@ class AskBody(BaseModel):
 
 
 class TextUpload(BaseModel):
-    title: str = Field(min_length=3, max_length=300)
+    title: str = Field(default="", max_length=300)  # blank: taken from the text's first line
     text: str = Field(min_length=20, max_length=200_000)
     startup: Optional[str] = None
     visibility: str = "shared"
@@ -395,9 +422,19 @@ async def upload(file: UploadFile = File(...), title: str = Form(""), startup: s
     return _with_f4(user, {k: v for k, v in doc.items() if k not in ("raw_text", "text")})
 
 
+def _title_from_text(text: str) -> str:
+    line = next((ln.strip(" #*-\t") for ln in text.splitlines() if ln.strip(" #*-\t")), "Pasted text")
+    if len(line) > 80:
+        line = line[:80].rsplit(" ", 1)[0] + " …"
+    return line
+
+
 @app.post("/api/documents/text")
 def upload_text(body: TextUpload, user=Anyone):
-    doc = pipeline.ingest(user, f"{body.title[:80]}.md", body.text.encode(), body.title, body.startup,
+    title = body.title.strip()
+    if len(title) < 3:
+        title = _title_from_text(body.text)
+    doc = pipeline.ingest(user, f"{title[:80]}.md", body.text.encode(), title, body.startup,
                           body.visibility, body.doc_date)
     return _with_f4(user, {k: v for k, v in doc.items() if k not in ("raw_text", "text")})
 
@@ -831,6 +868,9 @@ def admin_reseed(user=Admin):
 
     db.wipe_all()
     retrieval.invalidate()
+    from . import governance as _gov
+
+    _gov._settings_cache.clear()
     out = seed()
     audit_event(user["username"], user["role"], "Sample data reloaded", "", "", json.dumps(out))
     return out

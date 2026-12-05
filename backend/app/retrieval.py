@@ -106,9 +106,14 @@ _lock = threading.Lock()
 
 
 def _data_version() -> Tuple:
-    return (db.count(db.chunks), db.count(db.edges), db.count(db.documents),
-            db.scalar(db.select(db.func.max(db.revisions.c.at))),
-            db.scalar(db.select(db.func.max(db.documents.c.created_at))), Embedder().signature)
+    # one round trip: every part is a scalar sub-query of a single SELECT
+    sq = lambda stmt: stmt.scalar_subquery()  # noqa: E731
+    r = db.one(db.select(sq(db.select(db.func.count()).select_from(db.chunks)).label("c"),
+                         sq(db.select(db.func.count()).select_from(db.edges)).label("e"),
+                         sq(db.select(db.func.count()).select_from(db.documents)).label("d"),
+                         sq(db.select(db.func.max(db.revisions.c.at))).label("r"),
+                         sq(db.select(db.func.max(db.documents.c.created_at))).label("t")))
+    return (int(r["c"] or 0), int(r["e"] or 0), int(r["d"] or 0), r["r"], r["t"], Embedder().signature)
 
 
 def build_index(scope: access.Scope) -> Index:

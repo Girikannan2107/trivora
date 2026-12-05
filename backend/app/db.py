@@ -9,7 +9,7 @@ from __future__ import annotations
 import threading
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from sqlalchemy import (
     JSON,
@@ -461,7 +461,23 @@ def schema_problems(engine) -> List[str]:
 _SCHEMA_LOCK_ID = 724519030
 
 
+def _pg_schema_complete(engine: Engine) -> bool:
+    """One query for every column of every table (instead of ~2 per table through the inspector):
+    True when all of Echo's tables already exist with all their columns, the usual case on a warm
+    database, so a cold start costs one round trip here."""
+    from sqlalchemy import text as _text
+
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        have: Dict[str, set] = {}
+        for t, c in conn.execute(_text("select table_name, column_name from information_schema.columns "
+                                       "where table_schema = current_schema()")):
+            have.setdefault(t, set()).add(c)
+    return all(t.name in have and {c.name for c in t.columns} <= have[t.name] for t in metadata.sorted_tables)
+
+
 def _create_checked(engine: Engine) -> None:
+    if engine.dialect.name == "postgresql" and _pg_schema_complete(engine):
+        return
     with engine.begin() as conn:
         if engine.dialect.name == "postgresql":
             # Several serverless functions can cold-start at once; without this lock two of them run
@@ -486,7 +502,12 @@ def _engine_kwargs(url: str) -> Dict[str, Any]:
         # No server-side prepared statements: Supabase's pooled port (PgBouncer, transaction mode)
         # rejects them. Recycle connections so idle ones dropped by a pooler are not reused.
         kwargs["connect_args"] = {"prepare_threshold": None}
-        kwargs["pool_recycle"] = 1800
+        # Every round trip costs the network distance to the database (e.g. ~80-200 ms between a Vercel
+        # region and a database on another coast or continent). A pre-ping before each query doubles
+        # that, so it is off; a connection that went stale while the function was frozen is detected
+        # by the query itself and retried once on a fresh connection (see _run).
+        kwargs["pool_pre_ping"] = False
+        kwargs["pool_recycle"] = 300
     return kwargs
 
 
@@ -510,6 +531,20 @@ def reset_engine(url: Optional[str] = None) -> Engine:
         _create_checked(engine)
         _engine = engine
         return _engine
+
+
+def round_trip_ms(samples: int = 3) -> float:
+    """Median time of a trivial query: the network distance between this server and the database.
+    Each Echo request makes several queries, so this is what decides how fast pages feel."""
+    import time
+    from sqlalchemy import text as _text
+
+    times = []
+    for _ in range(samples):
+        t = time.perf_counter()
+        _run(lambda conn: conn.execute(_text("select 1")).scalar())
+        times.append((time.perf_counter() - t) * 1000)
+    return round(sorted(times)[len(times) // 2], 1)
 
 
 def backend_label() -> str:
@@ -545,25 +580,39 @@ def parse_iso(value: str) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def _run(fn: Callable[[Any], Any]) -> Any:
+    """Run one statement in autocommit mode: a single round trip, with no BEGIN / COMMIT around it
+    (a single statement is atomic on its own). If the pooled connection had gone stale, SQLAlchemy
+    invalidates the pool and the statement is retried once on a fresh connection."""
+    from sqlalchemy.exc import DBAPIError
+
+    for attempt in (1, 2):
+        try:
+            with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+                return fn(conn)
+        except DBAPIError as exc:
+            if attempt == 2 or not exc.connection_invalidated:
+                raise
+    return None  # not reached
+
+
 def rows(stmt) -> List[Dict[str, Any]]:
-    with get_engine().connect() as conn:
-        return [dict(r._mapping) for r in conn.execute(stmt)]
+    return _run(lambda conn: [dict(r._mapping) for r in conn.execute(stmt)])
 
 
 def one(stmt) -> Optional[Dict[str, Any]]:
-    with get_engine().connect() as conn:
+    def _one(conn):
         r = conn.execute(stmt).first()
         return dict(r._mapping) if r else None
+    return _run(_one)
 
 
 def scalar(stmt) -> Any:
-    with get_engine().connect() as conn:
-        return conn.execute(stmt).scalar()
+    return _run(lambda conn: conn.execute(stmt).scalar())
 
 
 def execute(stmt) -> None:
-    with get_engine().begin() as conn:
-        conn.execute(stmt)
+    _run(lambda conn: conn.execute(stmt))
 
 
 def insert_row(table: Table, values: Dict[str, Any]) -> Dict[str, Any]:

@@ -74,7 +74,38 @@ Messages name settings only, never their values.
 
 **A quick throw-away demo without Postgres:** set `ALLOW_EPHEMERAL_DB=true`. Echo then uses SQLite in `/tmp`. Each function instance has its own copy, which resets on every cold start, so sign-ins and uploads come and go. The sign-in page warns about this. Do not use it for anything real.
 
-## 5. After deploying
+## 5. Speed: put the function next to the database
+
+Every page makes several database queries, and each one waits for the network round trip between the Vercel function and Postgres. That distance decides how fast Echo feels. **Admin → Engines → Database** shows the measured round trip and the Vercel region.
+
+| Round trip | What it usually means |
+|---|---|
+| under 5 ms | same region: fast |
+| 70–90 ms | US East vs. US West, or Europe vs. US East |
+| 180–250 ms | India vs. US East (e.g. Supabase in Mumbai, Vercel in Washington `iad1`) |
+
+**Fix a large round trip** in one of two ways:
+- **Move the function.** In `vercel.json`, add `"regions": ["bom1"]` (Mumbai) or the region nearest your database, then redeploy. Vercel's Hobby plan allows one region. The region codes are listed in Vercel's documentation.
+- **Move the database.** Create the Supabase project in `us-east-1`, next to the default `iad1`.
+
+Measured in this repository, with a proxy adding the latency to every packet (SAMPLE data, no model keys):
+
+| Request | Queries | Before, 80 ms | After, 80 ms | Before, 200 ms | After, 200 ms |
+|---|---|---|---|---|---|
+| Cold start (first request of a new function) | 53 → 2 | 6.0 s | 1.2 s | 14.2 s | 2.8 s |
+| Ask Echo | 44 → 29 | 14.6 s | 2.5 s | 35.7 s | 6.0 s |
+| Dashboard | 9 | 3.0 s | 0.8 s | 7.3 s | 1.8 s |
+| Review inbox | 9 | 3.0 s | 0.8 s | 7.3 s | 1.8 s |
+
+Changes behind these numbers:
+- **Autocommit reads.** A query used to cost 4 round trips: a connection check, `BEGIN`, the query and `COMMIT`. It now costs 1. A connection that went stale while the function was paused is retried once on a fresh one.
+- **Cold-start schema check.** One `information_schema` query replaces about 50 per-table checks.
+- **Settings.** Cached for 15 seconds per function instance. A change made on the settings page applies at once in that instance, and within 15 seconds in the others.
+- **Retrieval.** The "has the data changed?" check is one query instead of five.
+
+With the database in the same region, the same pages take tens of milliseconds.
+
+## 6. After deploying
 
 1. **Change the demo password.** In **Admin → Users & Access**, add real accounts. For a real cohort, set `SHOW_DEMO_LOGINS=false` and `AUTO_SEED_DEMO=false` *before* the first start against an empty database.
 2. **Remove the sample data.** It is labelled SAMPLE throughout. To start empty, use a fresh database with `AUTO_SEED_DEMO=false`.
@@ -98,7 +129,7 @@ Messages name settings only, never their values.
   This was repeated 3 times. Before the table-creation lock was added, the same test failed with a duplicate-type error.
 - Loading one document per slice resumes correctly, without duplicates, and finishes a document left half-processed (`backend/tests/test_vercel.py`).
 - Without `DATABASE_URL`, or without `SESSION_SECRET`, the function answers 503 naming the missing setting.
-- The full test suite (50 tests) passes on SQLite and on PostgreSQL 16. The regression check is unchanged. The evaluation still reports 0 leaks (774 + 204 checks).
+- The full test suite (56 tests) passes on SQLite and on PostgreSQL 16. The regression check is unchanged. The evaluation still reports 0 leaks (774 + 204 checks).
 
 **Not verified:**
 - A real Vercel deployment from this container (no Vercel credentials were used), and real Supabase or Neon latency.
