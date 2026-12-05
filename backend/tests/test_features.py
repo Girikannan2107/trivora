@@ -220,3 +220,20 @@ def test_radar_session_state_is_bounded():
         features.RADAR_MAX_SESSIONS = old
         features._radar_state.clear()
         features._radar_state.update(saved)
+
+
+def test_foreign_database_is_refused_and_left_untouched(tmp_path):
+    import sqlalchemy as sa
+    from app import db
+
+    path = tmp_path / "old.db"
+    eng = sa.create_engine(f"sqlite:///{path}")
+    with eng.begin() as c:  # an older app's "users" table with other columns
+        c.execute(sa.text("create table users (id varchar primary key, login varchar)"))
+    before = path.read_bytes()
+    try:
+        db._create_checked(eng)
+        raise AssertionError("expected SchemaMismatch")
+    except db.SchemaMismatch as exc:
+        assert "users (missing" in str(exc)
+    assert path.read_bytes() == before and sa.inspect(eng).get_table_names() == ["users"]

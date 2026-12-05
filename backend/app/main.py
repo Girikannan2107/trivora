@@ -80,6 +80,8 @@ def _background_ready() -> None:
         import traceback
 
         _start_error["detail"] = type(exc).__name__
+        if isinstance(exc, db.SchemaMismatch):
+            _start_error["message"] = str(exc)  # names tables and columns only, never credentials
         print("Echo start-up failed (database or seed):", file=sys.stderr)  # shown in the Databricks app logs
         traceback.print_exc()
 
@@ -97,13 +99,22 @@ async def _init_and_headers(request: Request, call_next):
 
         if _BACKGROUND_SEED:
             if _start_error and not _ready.is_set():
-                return JSONResponse({"detail": "Echo could not start (" + _start_error["detail"] + "). "
-                                               "Check SESSION_SECRET, DATABASE_URL and the app logs."}, status_code=503)
+                return JSONResponse({"detail": _start_error.get("message") or (
+                    "Echo could not start (" + _start_error["detail"] + "). "
+                    "Check SESSION_SECRET, DATABASE_URL and the app logs.")}, status_code=503)
             if not await run_in_threadpool(_ready.wait, READY_WAIT_SECONDS):
                 return JSONResponse({"detail": "Echo is still loading its SAMPLE data. Please try again in a minute."},
                                     status_code=503, headers={"Retry-After": "30", "Cache-Control": "no-store"})
         else:
-            await run_in_threadpool(ensure_ready)
+            try:
+                await run_in_threadpool(ensure_ready)
+            except Exception as exc:  # noqa: BLE001 — answer clearly instead of a bare 500
+                import traceback
+
+                traceback.print_exc()
+                detail = str(exc) if isinstance(exc, db.SchemaMismatch) else (
+                    f"Echo could not start ({type(exc).__name__}). Check SESSION_SECRET, DATABASE_URL and the logs.")
+                return JSONResponse({"detail": detail}, status_code=503, headers={"Cache-Control": "no-store"})
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")

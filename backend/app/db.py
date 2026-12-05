@@ -439,6 +439,35 @@ _engine: Optional[Engine] = None
 _lock = threading.Lock()
 
 
+class SchemaMismatch(RuntimeError):
+    """The database already has tables with Echo's names but other columns (for example, from the
+    older TRIVORA version). Echo never alters or drops existing tables; it stops with this message."""
+
+
+def schema_problems(engine: Engine) -> List[str]:
+    from sqlalchemy import inspect
+
+    insp = inspect(engine)
+    problems = []
+    for t in metadata.sorted_tables:
+        if insp.has_table(t.name):
+            have = {c["name"] for c in insp.get_columns(t.name)}
+            missing = sorted(c.name for c in t.columns if c.name not in have)
+            if missing:
+                problems.append(f"{t.name} (missing {', '.join(missing[:4])}{' …' if len(missing) > 4 else ''})")
+    return problems
+
+
+def _create_checked(engine: Engine) -> None:
+    problems = schema_problems(engine)  # checked before creating anything: a foreign database is left as it was
+    if problems:
+        raise SchemaMismatch(
+            "DATABASE_URL points at a database whose tables belong to another application or to the older "
+            "TRIVORA version: " + "; ".join(problems[:6]) + ". Echo does not change existing tables. "
+            "Use a new, empty database (or a new Supabase project) for Echo.")
+    metadata.create_all(engine)
+
+
 def _engine_kwargs(url: str) -> Dict[str, Any]:
     kwargs: Dict[str, Any] = {"future": True, "pool_pre_ping": True}
     if url.startswith("sqlite"):
@@ -456,8 +485,9 @@ def get_engine() -> Engine:
     with _lock:
         if _engine is None:
             url = get_settings().database_url
-            _engine = create_engine(url, **_engine_kwargs(url))
-            metadata.create_all(_engine)
+            engine = create_engine(url, **_engine_kwargs(url))
+            _create_checked(engine)  # only a checked engine is kept: a failed check is retried, never skipped
+            _engine = engine
         return _engine
 
 
@@ -466,8 +496,9 @@ def reset_engine(url: Optional[str] = None) -> Engine:
     global _engine
     with _lock:
         url = url or get_settings().database_url
-        _engine = create_engine(url, **_engine_kwargs(url))
-        metadata.create_all(_engine)
+        engine = create_engine(url, **_engine_kwargs(url))
+        _create_checked(engine)
+        _engine = engine
         return _engine
 
 
