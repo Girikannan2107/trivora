@@ -184,3 +184,11 @@ def test_t7_existing_outputs_unchanged():
     r = subprocess.run([sys.executable, "-m", "app.regression", "--check"], cwd=BACKEND, env=env,
                        capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-2000:]
+
+
+# Found in manual testing: "chargers, because" was read as a money amount and crashed F4 for the document
+def test_f4_money_parser_ignores_rs_inside_words():
+    from app.layer import value_of
+
+    assert value_of("charge at the depot instead of public chargers, because they cost more") == (None, "")
+    assert value_of("up to INR 20,000") == (20000.0, "INR") and value_of("Rs. 5 lakh") == (500000.0, "INR")

@@ -34,11 +34,11 @@ DATE_RX = r"(\d{1,2})\s+(" + "|".join(MONTHS) + r")\s+(20\d\d)"
 POLICY_ID = r"\b([A-Z]{2,5}-\d{1,4})\b"
 NAME = r"(?:Dr\. )?[A-Z][a-z]+(?: [A-Z][a-z]+| [A-Z]\.?){1,2}"
 SPEAKER = re.compile(r"^((?:Dr\. )?[A-Z][a-z]+(?: [A-Z][a-z]*\.?){0,2}):\s+(.*)$")
-MONEY = re.compile(r"(?:INR|Rs\.?|₹)\s?([\d,]+(?:\.\d+)?)\s*(lakh|crore)?", re.I)
+MONEY = re.compile(r"(?:\bINR|\bRs\.?|₹)\s?(\d[\d,]*(?:\.\d+)?)\s*(lakh|crore)?", re.I)
 MEASURE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(%|percent|days?|hours?|minutes?|weeks?|stores|students|readings)\b", re.I)
 RULE_CUES = re.compile(r"\b(may|must|can|cannot|can't|only|needs?|limit|up to|at most|maximum|minimum|no more than|"
                        r"required|requires?|approve)\b", re.I)
-RISK_CUES = re.compile(r"\b(risk|single point|only (?:[A-Z][a-z]+ ){1,2}(?:now )?knows?)\b")
+RISK_CUES = re.compile(r"\b((?i:risk)|single point|only (?:[A-Z][a-z]+ ){1,2}(?:now )?knows?)\b")
 DEPART = re.compile(r"(" + NAME + r")(?:,[^.]{0,120}?,)?\s+(?:has\s+)?(?:left|resigned from|departed|quit)\s+"
                     r"(?:the\s+)?(hub|company|team|startup|programme|incubator|organisation|organization)")
 OWNS = re.compile(r"(" + NAME + r")\s+(?:maintains|owns|runs|manages|is responsible for)\s+(?:the\s+)?([^.,;]{3,80})")
