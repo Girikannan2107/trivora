@@ -26,7 +26,31 @@ if not BACKEND_URL:
     BACKEND = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend")
     if BACKEND not in sys.path:
         sys.path.insert(0, BACKEND)
-    from app.main import app  # noqa: E402,F401
+    try:
+        from app.main import app  # noqa: E402,F401
+    except Exception as _exc:  # noqa: BLE001
+        # Without this, Vercel only shows FUNCTION_INVOCATION_FAILED. Name the error type and, for a
+        # settings error, the variable names (never their values); the full traceback goes to the logs.
+        import traceback
+
+        traceback.print_exc()
+        _fields = ""
+        if hasattr(_exc, "errors"):
+            try:
+                _fields = ", ".join(sorted({str(e["loc"][0]) for e in _exc.errors() if e.get("loc")}))
+            except Exception:  # noqa: BLE001
+                _fields = ""
+        _detail = (f"Echo could not start: {type(_exc).__name__}"
+                   + (f" in the environment variable(s) {_fields}" if _fields else "")
+                   + ". The full error is in the Vercel runtime logs.")
+        from starlette.applications import Starlette
+        from starlette.responses import JSONResponse
+        from starlette.routing import Route
+
+        async def _failed(request):
+            return JSONResponse({"detail": _detail}, status_code=503)
+
+        app = Starlette(routes=[Route("/{path:path}", _failed, methods=["GET", "POST", "PUT", "PATCH", "DELETE"])])
 else:
     import httpx
     from starlette.applications import Starlette

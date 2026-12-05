@@ -11,7 +11,7 @@ import re
 from functools import lru_cache
 from typing import List
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VERSION = "3.0.0"
@@ -27,6 +27,27 @@ def _default_database_url() -> str:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _clean_env(cls, data):
+        """Hosting dashboards make it easy to save "true " or "\"postgres://…\"" or an empty number.
+        Strip spaces and wrapping quotes, and treat an empty value as "use the default" instead of
+        failing at import (which takes the whole app down)."""
+        if not isinstance(data, dict):
+            return data
+        out = {}
+        for k, v in data.items():
+            if isinstance(v, str):
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                    v = v[1:-1].strip()
+                if v == "":
+                    field = cls.model_fields.get(k) or cls.model_fields.get(str(k).upper())
+                    if field is not None and field.annotation is not str:
+                        continue
+            out[k] = v
+        return out
 
     APP_NAME: str = "Echo"
     ORG_NAME: str = "Incubation Hub"
