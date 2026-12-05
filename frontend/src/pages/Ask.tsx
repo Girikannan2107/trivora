@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { CalendarClock, FileText, MessageSquareText, Plus, Send, ShieldCheck, Trash2 } from "lucide-react";
+import { BookmarkPlus, CalendarClock, FileText, GitBranch, HelpCircle, MessageSquareText, Plus, Send, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { api } from "../api";
 import { useNav } from "../App";
 import { AskExtras } from "../features";
+import { FaqEditor } from "./Faq";
 import { Chip, Cited, cx, Empty, fmtDate, ago, Notice, VisChip } from "../ui";
 
 type Citation = { n: number; chunk_id: string; document_id: string; title: string; section: string; page: number | null;
   startup: string | null; date: string | null; visibility: string; text: string; score: number; signals: Record<string, number | string> };
-type Turn = { role: "user" | "assistant"; content: string; meta?: any };
+type Turn = { id?: string; role: "user" | "assistant"; content: string; meta?: any };
 
 const STARTERS = [
   "Why did PayKirana switch away from Northbank?",
@@ -17,7 +18,10 @@ const STARTERS = [
 ];
 
 export function Ask() {
-  const { query, go } = useNav();
+  const { query, go, user } = useNav();
+  const staff = user.role === "manager" || user.role === "admin";
+  const [parent, setParent] = useState<string | null>(null);
+  const [faqDraft, setFaqDraft] = useState<any>(null);
   const [convs, setConvs] = useState<any[]>([]);
   const [convId, setConvId] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -27,42 +31,57 @@ export function Ask() {
   const [error, setError] = useState("");
   const [active, setActive] = useState<{ cites: Citation[]; n: number | null } | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
-  const started = useRef(false);
+  const started = useRef<string | null>(null);
 
   const loadConvs = () => api.get("/api/conversations").then(setConvs).catch(() => {});
   useEffect(() => { loadConvs(); }, []);
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [turns, busy]);
+  // a question from the search box (/ask?q=…); the tab stays open, so this follows every new one
+  const incoming = query.get("q");
   useEffect(() => {
-    const initial = query.get("q");
-    if (initial && !started.current) { started.current = true; ask(initial); go("/ask"); }
+    if (incoming && started.current !== incoming) { started.current = incoming; reset(); ask(incoming, null); go("/ask"); }
+    if (!incoming) started.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [incoming]);
 
   const open = async (id: string) => {
     const c = await api.get(`/api/conversations/${id}`);
     setConvId(id);
-    setTurns(c.messages.map((m: any) => ({ role: m.role, content: m.content, meta: m.meta })));
+    setTurns(c.messages.map((m: any) => ({ id: m.id, role: m.role, content: m.content, meta: m.meta })));
     const last = [...c.messages].reverse().find((m: any) => m.role === "assistant");
     setActive(last ? { cites: last.meta.citations || [], n: null } : null);
+    api.get(`/api/conversations/${id}/lineage`).then((l) => setParent(l.parent_id)).catch(() => setParent(null));
   };
 
-  const ask = async (question: string) => {
+  // fork: a new conversation with the turns up to this one. Rewind: up to just before a question,
+  // which is then put back in the box to change and ask again. The original conversation stays.
+  const fork = async (i: number, rewind: boolean) => {
+    if (!convId || !turns[i]?.id) return;
+    const f = await api.post(`/api/conversations/${convId}/fork`, { message_id: turns[i].id, include: !rewind });
+    await open(f.conversation_id);
+    loadConvs();
+    if (rewind) setQ(turns[i].content);
+  };
+
+  const ask = async (question: string, conv: string | null = convId) => {
     if (!question.trim() || busy) return;
     setBusy(true); setError(""); setQ("");
     setTurns((t) => [...t, { role: "user", content: question }]);
     try {
-      const r = await api.post("/api/ask", { question, conversation_id: convId, as_of: asOf || null });
+      const r = await api.post("/api/ask", { question, conversation_id: conv, as_of: asOf || null });
       setConvId(r.conversation_id);
       setTurns((t) => [...t, { role: "assistant", content: r.answer, meta: r }]);
       setActive({ cites: r.citations, n: null });
       loadConvs();
+      // pick up the stored message ids, so any turn can be forked or rewound
+      api.get(`/api/conversations/${r.conversation_id}`).then((c) => setTurns((t) => t.map((x, k) => ({ ...x, id: c.messages[k]?.id ?? x.id })))).catch(() => {});
     } catch (e: any) {
       setError(e.message);
       setTurns((t) => t.slice(0, -1));
     } finally { setBusy(false); }
   };
 
-  const reset = () => { setConvId(null); setTurns([]); setActive(null); };
+  const reset = () => { setConvId(null); setTurns([]); setActive(null); setParent(null); };
 
   return (
     <div className="grid xl:grid-cols-[230px_1fr_380px] lg:grid-cols-[1fr_360px] gap-4 h-[calc(100vh-112px)]">
@@ -105,12 +124,21 @@ export function Ask() {
               </div>
             </div>
           )}
+          {parent && <button className="text-[12px] text-muted flex items-center gap-1 hover:text-brand" onClick={() => open(parent)}><GitBranch size={13} />Forked from an earlier conversation · open it</button>}
           {turns.map((t, i) => t.role === "user" ? (
-            <div key={i} className="flex justify-end"><div className="max-w-[80%] rounded-2xl rounded-br-md bg-brand text-white px-4 py-2.5 text-[14px]">{t.content}</div></div>
+            <div key={i} className="group flex justify-end items-center gap-2">
+              {t.id && !busy && <button className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[12px] text-muted hover:text-brand flex items-center gap-1" onClick={() => fork(i, true)} title="Rewind: a copy of this conversation up to here, with this question back in the box to change"><Undo2 size={13} />Edit and ask again</button>}
+              <div className="max-w-[80%] rounded-2xl rounded-br-md bg-brand text-white px-4 py-2.5 text-[14px]">{t.content}</div></div>
           ) : (
             <div key={i} className="max-w-[92%]">
+              {!!t.meta?.faq?.length && (
+                <div className="rounded-[4px] border border-[#BFDBFE] bg-lav px-3 py-2 mb-2 text-[13px]">
+                  <div className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-[#1D4ED8] mb-1"><HelpCircle size={13} />From the FAQ</div>
+                  {t.meta.faq.map((f: any) => <div key={f.id}><div className="font-medium">{f.question}</div><div className="whitespace-pre-line">{f.answer}</div></div>)}
+                </div>
+              )}
               <div className={cx("rounded-2xl rounded-bl-md border px-4 py-3 text-[14px] leading-relaxed whitespace-pre-line",
-                t.meta?.enough_evidence === false ? "bg-warnbg border-[#f6dcb0]" : "bg-white border-line")}>
+                t.meta?.enough_evidence === false ? "bg-warnbg border-[#FDE68A]" : "bg-white border-line")}>
                 <Cited text={t.content} onCite={(n) => setActive({ cites: t.meta?.citations || [], n })} />
               </div>
               <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11.5px] text-faint">
@@ -119,6 +147,10 @@ export function Ask() {
                 {t.meta?.as_of && <Chip tone="violet">as of {fmtDate(t.meta.as_of)}</Chip>}
                 {t.meta?.rewritten && t.meta.rewritten !== t.meta.question && <span title="Follow-up rewritten as a standalone question">↳ {t.meta.rewritten}</span>}
                 {!!t.meta?.citations?.length && <button className="link" onClick={() => setActive({ cites: t.meta.citations, n: null })}>Show sources</button>}
+                {t.id && !busy && <button className="link flex items-center gap-0.5" onClick={() => fork(i, false)} title="Continue in a copy of this conversation from this answer"><GitBranch size={12} />Fork from here</button>}
+                {staff && t.meta?.enough_evidence !== false && <button className="link flex items-center gap-0.5" onClick={() => setFaqDraft({
+                  question: turns[i - 1]?.content ?? "", answer: t.content.replace(/\s*\[\d+\]/g, ""),
+                  sources: [...new Set((t.meta?.citations || []).map((c: Citation) => c.document_id))] })}><BookmarkPlus size={12} />Save as FAQ</button>}
               </div>
               <AskExtras extras={t.meta?.extras} />
               {i === turns.length - 1 && !!t.meta?.followups?.length && (
@@ -138,6 +170,7 @@ export function Ask() {
         </form>
       </section>
 
+      {faqDraft && <FaqEditor faq={faqDraft} onClose={() => setFaqDraft(null)} onSaved={() => setFaqDraft(null)} />}
       <aside className="hidden lg:flex flex-col card overflow-hidden">
         <div className="card-h"><span className="card-t">Sources</span><span className="flex items-center gap-1 text-[12px] text-muted"><ShieldCheck size={14} className="text-good" />checked against your access</span></div>
         <div className="flex-1 overflow-y-auto">

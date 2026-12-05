@@ -44,7 +44,7 @@ function Records() {
               <h3 className="text-[16px] font-semibold">{r.idea}</h3>
               <div className="text-[12.5px] text-muted">{r.startup ?? "Hub"} · {r.cohort} · stopped {fmtDate(r.stopped)}</div>
               <p className="text-[13px] mt-2 line-clamp-3 flex-1">{r.why_stopped === "unknown" ? <i className="text-muted">The documents do not say why it stopped.</i> : r.why_stopped}</p>
-              {r.viable_now !== "unknown" && <div className="mt-3 rounded-lg bg-lav px-3 py-2 text-[12.5px] text-[#2f3cab]"><Sparkles size={13} className="inline" /> Viable now if: {r.viable_now}</div>}
+              {r.viable_now !== "unknown" && <div className="mt-3 rounded-lg bg-lav px-3 py-2 text-[12.5px] text-[#1D4ED8]"><Sparkles size={13} className="inline" /> Viable now if: {r.viable_now}</div>}
             </button>
           ))}
           {!data?.length && <Card className="md:col-span-3"><Empty icon={<Archive size={18} />}>No records match.</Empty></Card>}

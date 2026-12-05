@@ -28,7 +28,7 @@ from .extract import extract, technologies
 from .governance import audit_event, log, setting
 from .parsing import ParseError, chunk_document, classify_template, parse_file, safe_filename, sha256
 from .tracking import tracked
-from .translator import translate_to_english
+from .translator import LANGUAGE_LABELS, translate_to_english
 
 
 def _startup_row(name: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -53,7 +53,7 @@ def check_upload_rights(user: Dict[str, Any], startup: Optional[str], visibility
 
 def ingest(user: Dict[str, Any], filename: str, data: bytes, title: str = "", startup: Optional[str] = None,
            visibility: str = "shared", doc_date: Optional[str] = None, author: str = "",
-           sample: bool = False, run_discovery: bool = True) -> Dict[str, Any]:
+           sample: bool = False, run_discovery: bool = True, language: str = "") -> Dict[str, Any]:
     s = get_settings()
     filename = safe_filename(filename)
     startup = startup or None
@@ -72,7 +72,8 @@ def ingest(user: Dict[str, Any], filename: str, data: bytes, title: str = "", st
     doc = {"id": doc_id, "title": (title or filename.rsplit(".", 1)[0]).strip()[:400], "filename": filename,
            "file_hash": digest, "source_type": "text", "template": "general", "startup": startup,
            "cohort": srow["cohort"] if srow else "", "author": author or user.get("full_name") or "unknown",
-           "owner": user["username"], "visibility": visibility, "original_language": "en", "raw_text": "",
+           "owner": user["username"], "visibility": visibility,
+           "original_language": language if language in LANGUAGE_LABELS else "auto", "raw_text": "",
            "text": "", "doc_date": doc_date or None, "created_at": db.iso(), "stage": "Queued", "error": "",
            "run_id": None, "sample": sample}
     db.insert_row(db.documents, doc)
@@ -103,7 +104,8 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
                     raise ParseError("No readable text found in this file.")
                 st["detail"] = f"{parsed.source_type}, {len(raw):,} characters"
             with run.step("translate") as st:
-                tr = translate_to_english(raw, enabled=bool(setting("translator_enabled")))
+                declared = doc["original_language"] if doc["original_language"] not in ("auto", "en", None, "") else None
+                tr = translate_to_english(raw, enabled=bool(setting("translator_enabled")), declared=declared)
                 parsed.text = tr.text
                 st["status"], st["detail"] = ("completed" if tr.status == "translated" else "skipped"), tr.detail
             with run.step("chunk") as st:

@@ -56,7 +56,7 @@ function Checker() {
         {out && (
           <div className="mt-4 space-y-2">
             {out.filter((v) => v.applicable).map((v, i) => (
-              <div key={i} className="rounded-lg border border-[#bfe5d2] bg-goodbg/40 p-3">
+              <div key={i} className="rounded-lg border border-[#BBF7D0] bg-goodbg/40 p-3">
                 <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-good" /><Chip tone={CAT[v.category]?.[1] ?? "brand"}>{CAT[v.category]?.[0]}</Chip>
                   <b className="text-[13.5px]">{v.match_title}</b><span className="text-[12px] text-muted">{v.match_startup ?? "Hub"} · {fmtDate(v.match_date)}</span></div>
                 <div className="text-[13px] mt-1">{v.why}</div>

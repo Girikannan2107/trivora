@@ -14,7 +14,7 @@ from typing import List
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 
 
 def _default_database_url() -> str:

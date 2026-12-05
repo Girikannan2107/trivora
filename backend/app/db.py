@@ -431,9 +431,50 @@ layer_edges = Table(  # supersedes | depends_on | caused_by | owned_by | mention
     Column("created_at", String(40), nullable=False),
 )
 
+# ---- wiki, FAQ and chat forks (new tables; the tables above are unchanged) -------------------------
+
+wiki_notes = Table(  # one row per saved revision of an editor's note on a wiki page (an entity)
+    "wiki_notes", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("entity_id", String(36), nullable=False, index=True),
+    Column("version", Integer, nullable=False),
+    Column("body", Text, nullable=False),
+    Column("visibility", String(12), nullable=False),  # private | shared | programme, as for documents
+    Column("startup", String(120), nullable=True),
+    Column("owner", String(64), nullable=False),
+    Column("note", String(300), default=""),  # what changed, or "rollback to vN"
+    Column("created_at", String(40), nullable=False),
+)
+
+faqs = Table(  # curated question and answer pairs, matched before retrieval in Ask Echo
+    "faqs", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("question", Text, nullable=False),
+    Column("answer", Text, nullable=False),
+    Column("visibility", String(12), nullable=False),
+    Column("startup", String(120), nullable=True),
+    Column("owner", String(64), nullable=False),
+    Column("sources", JSON, default=list),  # document ids the answer came from
+    Column("tags", JSON, default=list),
+    Column("hits", Integer, default=0),
+    Column("created_at", String(40), nullable=False),
+    Column("updated_at", String(40), nullable=False),
+)
+
+conversation_forks = Table(  # a conversation started from a point in another one
+    "conversation_forks", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("conversation_id", String(36), nullable=False, index=True),
+    Column("parent_id", String(36), nullable=False, index=True),
+    Column("from_message_id", String(36), nullable=False),
+    Column("username", String(64), nullable=False),
+    Column("created_at", String(40), nullable=False),
+)
+
 ALL_TABLES = [users, signins, startups, documents, chunks, memories, edges, proposals, decisions, cemetery,
               lessons, discoveries, notifications, conversations, messages, revisions, llm_calls, runs, audit,
-              syslog, app_settings, entities, entity_mentions, claims, layer_edges]
+              syslog, app_settings, entities, entity_mentions, claims, layer_edges, wiki_notes, faqs,
+              conversation_forks]
 
 _engine: Optional[Engine] = None
 _lock = threading.Lock()

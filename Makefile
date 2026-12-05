@@ -1,4 +1,4 @@
-.PHONY: install dev-api dev-web test eval build docker
+.PHONY: install dev-api dev-web test eval build docker e2e
 
 install:            ## install backend and frontend dependencies
 	pip install -r backend/requirements.txt pytest
@@ -15,6 +15,9 @@ test:               ## backend tests
 
 eval:               ## full evaluation on a fresh SAMPLE database → docs/EVALUATION_REPORT.md
 	cd backend && python -m app.evaluate --fresh --report ../docs/EVALUATION_REPORT.md --json ../docs/evaluation.json
+
+e2e:                ## browser test of every tab for every role (needs `make dev-api` running on :8000 and `make build`)
+	node scripts/e2e_crawl.mjs http://127.0.0.1:8000
 
 build:              ## production web build
 	cd frontend && npm run build
