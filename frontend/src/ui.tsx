@@ -1,18 +1,18 @@
-/* Shared building blocks, in SENTRA's console style: flat white cards on warm grey,
-   thin rules, mono meta text, navy primary actions, coloured state chips. */
+/* Shared building blocks for Echo: white cards on slate, lavender accents, coloured state chips. */
 import React, { useEffect, useState } from "react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 export function fmtDate(iso?: string | null, withTime = false): string {
-  if (!iso) return "—";
+  if (!iso) return "date unknown";
+  if (/^\d{4}-\d{2}$/.test(iso)) {
+    const [y, m] = iso.split("-");
+    return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+  }
   const d = new Date(iso);
-  const date = d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  if (isNaN(d.getTime())) return iso;
+  const date = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   return withTime ? `${date}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : date;
-}
-export function fmtTime(iso?: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }
 export function ago(iso?: string | null): string {
   if (!iso) return "—";
@@ -23,23 +23,27 @@ export function ago(iso?: string | null): string {
   return `${Math.round(s / 86400)} d ago`;
 }
 
-export const LANG: Record<string, string> = {
-  en: "English", hi: "Hindi", ta: "Tamil", te: "Telugu", kn: "Kannada", ml: "Malayalam", bn: "Bengali",
-  gu: "Gujarati", "ta-Latn": "Tamil-English", "hi-Latn": "Hindi-English",
-};
-export const TYPE_LABEL: Record<string, string> = {
-  DECISION: "Decision", REJECTED_DECISION: "Rejected", PROBLEM_SOLUTION: "Problem → fix", CONSTRAINT_CHANGE: "Constraint change",
-};
-export const TYPE_COLOR: Record<string, string> = {
-  DECISION: "#1f3a5f", REJECTED_DECISION: "#d92d20", PROBLEM_SOLUTION: "#15803d", CONSTRAINT_CHANGE: "#6d28d9",
-};
-
-export function PageHead({ title, sub, right }: { title: string; sub?: React.ReactNode; right?: React.ReactNode }) {
+export function Logo({ size = 32 }: { size?: number }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-      <div>
-        <h1 className="text-[22px] font-bold leading-tight text-ink">{title}</h1>
-        {sub && <div className="mono text-[11.5px] text-faint mt-0.5">{sub}</div>}
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="14" fill="#4355E0" />
+      <path d="M32 13c-8.3 0-14 9.6-14 19.2C18 41.4 24.3 49 32 49s14-7.6 14-16.8C46 22.6 40.3 13 32 13z" fill="#fff" />
+      <path d="M32 44V31" stroke="#0F7A4F" strokeWidth="3" strokeLinecap="round" />
+      <path d="M32 34c-1-4-4.5-6-8-5.6.4 3.8 3.6 6.4 8 5.6zM32 31.5c.8-3.6 4-5.6 7.4-5.2-.4 3.4-3.4 5.8-7.4 5.2z" fill="#0F7A4F" />
+      <path d="M50.5 22.5c2.3 2.8 3.5 6.3 3.5 9.7s-1.2 6.9-3.5 9.7M55.5 18c3.3 4.1 5 9.1 5 14.2s-1.7 10.1-5 14.2" stroke="#C7CCFF" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function PageHead({ title, sub, right, icon }: { title: string; sub?: React.ReactNode; right?: React.ReactNode; icon?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
+      <div className="flex items-center gap-3">
+        {icon && <div className="w-10 h-10 rounded-xl bg-lav text-brand flex items-center justify-center">{icon}</div>}
+        <div>
+          <h1 className="text-[22px] font-semibold leading-tight text-ink">{title}</h1>
+          {sub && <div className="text-[13.5px] text-muted mt-0.5">{sub}</div>}
+        </div>
       </div>
       {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
     </div>
@@ -54,9 +58,9 @@ export function Card({ title, sub, right, children, className, bodyClass }: {
     <section className={cx("card flex flex-col min-w-0", className)}>
       {title && (
         <div className="card-h">
-          <div className="flex items-baseline gap-2 min-w-0">
+          <div className="min-w-0">
             <h2 className="card-t truncate">{title}</h2>
-            {sub && <span className="text-[12px] text-faint truncate">{sub}</span>}
+            {sub && <div className="text-[12.5px] text-muted truncate">{sub}</div>}
           </div>
           {right}
         </div>
@@ -66,101 +70,93 @@ export function Card({ title, sub, right, children, className, bodyClass }: {
   );
 }
 
-export function Kpis({ items }: { items: { label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "crit" | "good" | "amber" }[] }) {
+export function Stat({ label, value, sub, tone, icon }: { label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "brand" | "good" | "warn" | "crit"; icon?: React.ReactNode }) {
+  const t = { brand: "bg-lav text-brand", good: "bg-goodbg text-good", warn: "bg-warnbg text-warn", crit: "bg-critbg text-crit" }[tone ?? "brand"];
   return (
-    <div className="card grid mb-3" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
-      {items.map((k, i) => (
-        <div key={i} className={cx("px-4 py-3", i > 0 && "border-l border-line")}>
-          <div className="text-[12.5px] text-muted">{k.label}</div>
-          <div className="flex items-center gap-1.5 mt-1">
-            {k.tone === "crit" && <span className="text-crit text-[15px]">▲</span>}
-            {k.tone === "good" && <span className="text-good text-[15px]">◆</span>}
-            {k.tone === "amber" && <span className="text-amber text-[15px]">◆</span>}
-            <span className="text-[30px] leading-none font-bold text-ink">{k.value}</span>
-          </div>
-          {k.sub && <div className="text-[11.5px] text-faint mt-1.5">{k.sub}</div>}
-        </div>
-      ))}
+    <div className="card px-4 py-3.5 flex items-start gap-3">
+      {icon && <div className={cx("w-9 h-9 rounded-lg flex items-center justify-center shrink-0", t)}>{icon}</div>}
+      <div className="min-w-0">
+        <div className="text-[12.5px] text-muted">{label}</div>
+        <div className="text-[24px] leading-tight font-semibold text-ink">{value}</div>
+        {sub && <div className="text-[12px] text-faint mt-0.5">{sub}</div>}
+      </div>
     </div>
   );
 }
 
 const CHIP: Record<string, string> = {
-  navy: "bg-[#eaf0f8] border-[#c3d3e8] text-navy",
-  red: "bg-[#fdecea] border-[#f5c2bd] text-crit",
-  green: "bg-[#e9f6ee] border-[#b9e2c8] text-good",
-  amber: "bg-[#fff6e0] border-[#f3d79b] text-[#a85d00]",
-  violet: "bg-[#f1ecfb] border-[#d6c8f3] text-violet",
-  grey: "bg-[#f3f3f0] border-line2 text-muted",
-  dark: "bg-[#1f2a37] border-[#1f2a37] text-white",
-  blue: "bg-[#e8f1ff] border-[#b7d0f7] text-[#1d4ed8]",
+  brand: "bg-lav text-brand", green: "bg-goodbg text-good", amber: "bg-warnbg text-warn", red: "bg-critbg text-crit",
+  violet: "bg-[#F1ECFD] text-violet", grey: "bg-slate-100 text-slate-600", dark: "bg-side text-white",
 };
-export function Chip({ tone = "grey", children, className, mono }: { tone?: keyof typeof CHIP; children: React.ReactNode; className?: string; mono?: boolean }) {
-  return <span className={cx("chip", CHIP[tone], mono && "font-mono font-normal", className)}>{children}</span>;
+export type Tone = keyof typeof CHIP;
+export function Chip({ tone = "grey", children, className, title }: { tone?: Tone; children: React.ReactNode; className?: string; title?: string }) {
+  return <span title={title} className={cx("chip", CHIP[tone], className)}>{children}</span>;
 }
 
-export function TypeChip({ type }: { type: string }) {
-  const tone = ({ DECISION: "navy", REJECTED_DECISION: "red", PROBLEM_SOLUTION: "green", CONSTRAINT_CHANGE: "violet" } as const)[type as "DECISION"] ?? "grey";
-  return <Chip tone={tone}>{TYPE_LABEL[type] ?? type}</Chip>;
-}
-export function StatusChip({ status }: { status: string }) {
-  if (status === "ACTIVE") return <Chip tone="grey">Active</Chip>;
-  if (status === "SUPERSEDED") return <Chip tone="amber">Superseded</Chip>;
-  if (status === "REVOKED_CANDIDATE") return <Chip tone="green">Worth revisiting</Chip>;
-  return <Chip>{status}</Chip>;
-}
-export function StateChip({ state }: { state: string }) {
-  const m: Record<string, [keyof typeof CHIP, string]> = {
-    open: ["blue", "Awaiting review"], need_info: ["amber", "Needs info"], confirmed: ["green", "✓ Confirmed"],
-    rejected: ["red", "✕ Rejected"], closed: ["grey", "Closed · moot"],
-  };
-  const [t, l] = m[state] ?? ["grey", state];
+export const KIND: Record<string, [Tone, string]> = {
+  decision: ["brand", "Decision"], issue: ["red", "Problem"], solution: ["green", "Fix"], lesson: ["violet", "Lesson"],
+  stop: ["dark", "Stopped"], change: ["amber", "Change"], fact: ["grey", "Fact"], idea: ["brand", "Idea"],
+};
+export function KindChip({ kind }: { kind: string }) {
+  const [t, l] = KIND[kind] ?? ["grey", kind];
   return <Chip tone={t}>{l}</Chip>;
 }
-export function StepChip({ status }: { status: string }) {
-  const m: Record<string, [keyof typeof CHIP, string]> = {
-    completed: ["green", "✓ Completed"], skipped: ["grey", "– Skipped"], stubbed: ["amber", "◆ Fallback"],
-    failed: ["red", "✕ Failed"], unavailable: ["red", "✕ Unavailable"], FINISHED: ["green", "Finished"],
-    FAILED: ["red", "Failed"], RUNNING: ["blue", "Running"],
+export function StatusChip({ status }: { status: string }) {
+  const m: Record<string, [Tone, string]> = {
+    active: ["green", "Current"], superseded: ["amber", "Superseded"], contested: ["red", "Contested"], revoked: ["grey", "Revoked"],
   };
   const [t, l] = m[status] ?? ["grey", status];
   return <Chip tone={t}>{l}</Chip>;
 }
+export function VisChip({ v }: { v: string }) {
+  const m: Record<string, [Tone, string, string]> = {
+    private: ["red", "Private", "The owner and the programme manager"],
+    shared: ["amber", "Shared", "The startup's team, its mentors and the programme manager"],
+    programme: ["green", "Programme", "Everyone in the incubation hub"],
+  };
+  const [t, l, title] = m[v] ?? ["grey", v, ""];
+  return <Chip tone={t} title={title}>{l}</Chip>;
+}
+export function StageChip({ stage }: { stage: string }) {
+  const m: Record<string, [Tone, string]> = {
+    Ready: ["green", "Ready"], Failed: ["red", "Failed"], Processing: ["brand", "Processing"], Queued: ["grey", "Queued"],
+    completed: ["green", "Completed"], skipped: ["grey", "Skipped"], fallback: ["amber", "Fallback"], failed: ["red", "Failed"],
+    insufficient: ["amber", "Not enough"], FINISHED: ["green", "Finished"], FAILED: ["red", "Failed"], RUNNING: ["brand", "Running"],
+    open: ["brand", "Awaiting review"], need_info: ["amber", "Needs info"], confirmed: ["green", "Confirmed"], rejected: ["red", "Rejected"],
+    published: ["green", "Published"], proposed: ["amber", "Proposed"],
+  };
+  const [t, l] = m[stage] ?? ["grey", stage];
+  return <Chip tone={t}>{l}</Chip>;
+}
 export function EngineChip({ state }: { state: string }) {
-  const m: Record<string, [keyof typeof CHIP, string]> = {
-    ready: ["green", "✓ Ready"], fallback: ["amber", "◆ Fallback"], off: ["grey", "Off"],
-    unavailable: ["red", "✕ Unavailable"], warning: ["amber", "◆ Not reached"],
+  const m: Record<string, [Tone, string]> = {
+    connected: ["green", "Connected"], ready: ["green", "Ready"], configured: ["green", "Configured"], fallback: ["amber", "Built-in fallback"],
+    local: ["grey", "Local only"], off: ["grey", "Off"], unreachable: ["red", "Unreachable"],
   };
   const [t, l] = m[state] ?? ["grey", state];
   return <Chip tone={t}>{l}</Chip>;
 }
 
-export function ScoreBar({ value, max = 100 }: { value: number; max?: number }) {
-  const pct = Math.max(0, Math.min(1, value / max));
-  const color = pct >= 0.7 ? "#d92d20" : pct >= 0.45 ? "#f59e0b" : "#1f3a5f";
+export function Empty({ children, icon }: { children: React.ReactNode; icon?: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-2">
-      <b className="mono text-[13px] w-7 text-right" style={{ color }}>{Math.round(value)}</b>
-      <span className="h-[3px] w-10 bg-[#eee] rounded"><span className="block h-full rounded" style={{ width: `${pct * 100}%`, background: color }} /></span>
-    </span>
+    <div className="px-6 py-10 text-center text-[13.5px] text-muted">
+      {icon && <div className="mx-auto mb-2 w-10 h-10 rounded-xl bg-slate-100 text-faint flex items-center justify-center">{icon}</div>}
+      {children}
+    </div>
   );
 }
-
-export function Empty({ children }: { children: React.ReactNode }) {
-  return <div className="px-4 py-8 text-center text-[13px] text-faint">{children}</div>;
-}
-export function Loading() {
-  return <div className="px-4 py-10 text-center text-[13px] text-faint mono">loading…</div>;
+export function Loading({ label = "Loading…" }: { label?: string }) {
+  return <div className="px-4 py-10 text-center text-[13px] text-faint">{label}</div>;
 }
 export function ErrorBox({ error }: { error: string }) {
-  return <div className="card border-[#f5c2bd] bg-[#fdf3f2] px-4 py-3 text-[13px] text-crit mb-3">{error}</div>;
+  return <div className="rounded-xl border border-[#f5c2bd] bg-critbg px-4 py-3 text-[13.5px] text-crit mb-4">{error}</div>;
 }
-export function Notice({ tone = "navy", children }: { tone?: "navy" | "green" | "amber" | "red"; children: React.ReactNode }) {
+export function Notice({ tone = "brand", children, className }: { tone?: "brand" | "green" | "amber" | "red"; children: React.ReactNode; className?: string }) {
   const c = {
-    navy: "border-[#c3d3e8] bg-[#f2f6fb] text-navy", green: "border-[#b9e2c8] bg-[#eff9f2] text-good",
-    amber: "border-[#f3d79b] bg-[#fffaf0] text-[#8a4b00]", red: "border-[#f5c2bd] bg-[#fdf3f2] text-crit",
+    brand: "border-[#d6dbff] bg-lav text-[#2f3cab]", green: "border-[#bfe5d2] bg-goodbg text-good",
+    amber: "border-[#f6dcb0] bg-warnbg text-warn", red: "border-[#f5c2bd] bg-critbg text-crit",
   }[tone];
-  return <div className={cx("border rounded-[3px] px-4 py-2.5 text-[13.5px] mb-3", c)}>{children}</div>;
+  return <div className={cx("border rounded-xl px-4 py-3 text-[13.5px]", c, className)}>{children}</div>;
 }
 
 export function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: React.ReactNode }[]; onChange: (v: T) => void }) {
@@ -175,10 +171,10 @@ export function Seg<T extends string | number>({ value, options, onChange }: { v
 
 export function Tabs({ value, options, onChange }: { value: string; options: { value: string; label: React.ReactNode }[]; onChange: (v: string) => void }) {
   return (
-    <div className="flex border-b border-line px-2">
+    <div className="flex gap-1 border-b border-line mb-4">
       {options.map((o) => (
         <button key={o.value} onClick={() => onChange(o.value)}
-          className={cx("px-3 py-2.5 text-[13.5px] -mb-px border-b-2", o.value === value ? "border-navy text-ink font-medium" : "border-transparent text-muted hover:text-ink")}>
+          className={cx("px-3 py-2.5 text-[13.5px] -mb-px border-b-2", o.value === value ? "border-brand text-brand font-medium" : "border-transparent text-muted hover:text-ink")}>
           {o.label}
         </button>
       ))}
@@ -186,81 +182,78 @@ export function Tabs({ value, options, onChange }: { value: string; options: { v
   );
 }
 
-export function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
+export function Rows({ rows, w = 130 }: { rows: [string, React.ReactNode][]; w?: number }) {
   return (
-    <dl className="grid grid-cols-[120px_1fr] gap-y-2 text-[13.5px]">
+    <dl className="grid gap-y-2 text-[13.5px]" style={{ gridTemplateColumns: `${w}px 1fr` }}>
       {rows.map(([k, v]) => (
         <React.Fragment key={k}>
           <dt className="text-muted">{k}</dt>
-          <dd className="mono text-[13px] text-ink break-words">{v}</dd>
+          <dd className="text-ink break-words">{v}</dd>
         </React.Fragment>
       ))}
     </dl>
   );
 }
 
-/* ---- charts (plain SVG) ---- */
-export function HBars({ data, color = "#1f3a5f", labelWidth = 150 }: { data: { label: string; value: number; color?: string }[]; color?: string; labelWidth?: number }) {
-  const max = Math.max(1, ...data.map((d) => d.value));
+export function Drawer({ open, onClose, title, children, width = 640 }: { open: boolean; onClose: () => void; title: React.ReactNode; children: React.ReactNode; width?: number }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  if (!open) return null;
   return (
-    <div className="px-4 py-3 space-y-2">
-      {data.map((d) => (
-        <div key={d.label} className="flex items-center gap-2 text-[12.5px]">
-          <div className="text-right text-muted truncate" style={{ width: labelWidth }} title={d.label}>{d.label}</div>
-          <div className="flex-1 h-3 bg-[#f3f3f0]"><div className="h-full" style={{ width: `${(d.value / max) * 100}%`, background: d.color ?? color }} /></div>
-          <div className="mono w-6 text-right">{d.value}</div>
+    <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/30" onClick={onClose}>
+      <aside className="h-full bg-white shadow-2xl flex flex-col" style={{ width: `min(${width}px, 100vw)` }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-line">
+          <div className="font-semibold text-[15.5px] min-w-0 truncate">{title}</div>
+          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">✕</button>
         </div>
-      ))}
-      {!data.length && <Empty>No data in this range.</Empty>}
+        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+      </aside>
     </div>
   );
 }
 
-export function LineChart({ series, labels, height = 220, kind = "line" }: {
-  series: { name: string; color: string; values: number[]; dashed?: boolean }[]; labels: string[]; height?: number; kind?: "line" | "bar";
-}) {
-  const W = 760, H = height, P = { l: 34, r: 12, t: 12, b: 28 };
-  const max = Math.max(1, ...series.flatMap((s) => s.values));
-  const n = labels.length;
-  const x = (i: number) => P.l + (n <= 1 ? 0 : (i * (W - P.l - P.r)) / (n - 1));
-  const y = (v: number) => H - P.b - (v / max) * (H - P.t - P.b);
-  const ticks = [0, Math.ceil(max / 2), max];
-  const bw = (W - P.l - P.r) / Math.max(n, 1) / (series.length + 1);
+export function Modal({ open, onClose, title, children, width = 560 }: { open: boolean; onClose: () => void; title: React.ReactNode; children: React.ReactNode; width?: number }) {
+  if (!open) return null;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
-      {ticks.map((t) => (
-        <g key={t}><line x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} stroke="#ececE7" /><text x={P.l - 6} y={y(t) + 4} fontSize="10" textAnchor="end" fill="#a3a39c" fontFamily="JetBrains Mono">{t}</text></g>
-      ))}
-      {labels.map((l, i) => (i % Math.ceil(n / 8) === 0 || i === n - 1) && (
-        <text key={i} x={x(i)} y={H - 8} fontSize="10" textAnchor="middle" fill="#a3a39c" fontFamily="JetBrains Mono">{l}</text>
-      ))}
-      {series.map((s, si) => kind === "bar"
-        ? s.values.map((v, i) => <rect key={`${si}-${i}`} x={x(i) - (bw * series.length) / 2 + si * bw} y={y(v)} width={bw * 0.9} height={H - P.b - y(v)} fill={s.color} />)
-        : <polyline key={s.name} fill="none" stroke={s.color} strokeWidth={2} strokeDasharray={s.dashed ? "5 4" : undefined}
-            points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} />)}
-    </svg>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+      <div className="card w-full max-h-[90vh] overflow-y-auto" style={{ maxWidth: width }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="card-h"><div className="card-t">{title}</div><button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">✕</button></div>
+        <div className="p-5">{children}</div>
+      </div>
+    </div>
   );
 }
 
-export function Radar({ axes, values, compare }: { axes: string[]; values: number[]; compare?: number[] }) {
-  const S = 300, c = S / 2, R = 105;
-  const max = Math.max(1, ...values, ...(compare ?? []));
-  const pt = (i: number, v: number) => {
-    const a = -Math.PI / 2 + (i * 2 * Math.PI) / axes.length;
-    return [c + Math.cos(a) * R * (v / max), c + Math.sin(a) * R * (v / max)];
-  };
-  const poly = (vals: number[]) => vals.map((v, i) => pt(i, v).join(",")).join(" ");
+export function Bars({ data, color = "#4355E0", labelWidth = 120 }: { data: { label: string; value: number; color?: string }[]; color?: string; labelWidth?: number }) {
+  const max = Math.max(1, ...data.map((d) => d.value));
   return (
-    <svg viewBox={`0 0 ${S} ${S}`} className="w-full max-w-[360px] mx-auto">
-      {[0.25, 0.5, 0.75, 1].map((f) => <polygon key={f} points={poly(axes.map(() => max * f))} fill="none" stroke="#e5e5df" />)}
-      {axes.map((a, i) => {
-        const [x, y] = pt(i, max * 1.22);
-        const [x2, y2] = pt(i, max);
-        return (<g key={a}><line x1={c} y1={c} x2={x2} y2={y2} stroke="#ececE7" /><text x={x} y={y} fontSize="10.5" textAnchor="middle" fill="#5f5f59">{a}</text></g>);
+    <div className="px-5 py-4 space-y-2.5">
+      {data.map((d) => (
+        <div key={d.label} className="flex items-center gap-3 text-[13px]">
+          <div className="text-muted truncate" style={{ width: labelWidth }} title={d.label}>{d.label}</div>
+          <div className="flex-1 h-2.5 rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${(d.value / max) * 100}%`, background: d.color ?? color }} /></div>
+          <div className="w-6 text-right font-medium">{d.value}</div>
+        </div>
+      ))}
+      {!data.length && <Empty>Nothing yet.</Empty>}
+    </div>
+  );
+}
+
+/* Render "text [1] more [2]" with clickable citation markers. */
+export function Cited({ text, onCite }: { text: string; onCite?: (n: number) => void }) {
+  const parts = text.split(/(\[\d+\])/g);
+  return (
+    <>
+      {parts.map((p, i) => {
+        const m = p.match(/^\[(\d+)\]$/);
+        if (m) return <button key={i} className="cite" onClick={() => onCite?.(Number(m[1]))} aria-label={`Source ${m[1]}`}>{m[1]}</button>;
+        return <React.Fragment key={i}>{p}</React.Fragment>;
       })}
-      {compare && <polygon points={poly(compare)} fill="#1f3a5f22" stroke="#1f3a5f" strokeWidth={1.5} />}
-      <polygon points={poly(values)} fill="#d92d2033" stroke="#d92d20" strokeWidth={1.5} />
-    </svg>
+    </>
   );
 }
 

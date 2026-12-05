@@ -1,0 +1,48 @@
+# Databricks App definition for Echo's API (and, optionally, the built web app).
+# Built into build/echo-databricks/ by scripts/build_databricks_app.sh — deploy that folder.
+#
+# Secrets are never written here. Each `valueFrom` names an app *resource* you add in the
+# Databricks UI (Compute → Apps → echo → Edit → App resources → Secret), pointing at a key in a
+# secret scope. See DEPLOYMENT.md.
+command: ["python", "backend/run_app.py"]
+
+env:
+  - name: APP_ENV
+    value: "production"
+  - name: COOKIE_SECURE
+    value: "true"
+  - name: AUTO_SEED_DEMO
+    value: "true"
+  # The Vercel front end calls this app server-to-server, so CORS stays closed.
+  - name: CORS_ORIGINS
+    value: ""
+  - name: SESSION_SECRET
+    valueFrom: echo-session-secret
+  # Postgres connection string (Supabase or Lakebase). Without it Echo uses SQLite in /tmp,
+  # which resets when the app restarts.
+  - name: DATABASE_URL
+    valueFrom: echo-database-url
+  # Optional engines — delete a pair if you do not use it.
+  - name: GEMMA_API_URL
+    value: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+  - name: GEMMA_MODEL_NAME
+    value: "gemma-4-31b-it"
+  - name: GEMMA_API_KEY
+    valueFrom: echo-gemma-key
+  - name: EMBEDDING_PROVIDER
+    value: "google_ai_studio"
+  - name: EMBEDDING_MODEL_NAME
+    value: "gemini-embedding-001"
+  - name: EMBEDDING_DIM
+    value: "768"
+  - name: EMBEDDING_API_KEY
+    valueFrom: echo-embedding-key
+  - name: TRANSLATOR_PROVIDER
+    value: "sarvam"
+  - name: TRANSLATOR_API_URL
+    value: "https://api.sarvam.ai/translate"
+  - name: TRANSLATOR_API_KEY
+    valueFrom: echo-translator-key
+  # Managed MLflow in this workspace, using the app's own service principal.
+  - name: MLFLOW_TRACKING_URI
+    value: "databricks"

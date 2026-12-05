@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { UserCircle } from "lucide-react";
 import { api } from "../api";
-import type { PageProps } from "../App";
-import { Card, Chip, ErrorBox, fmtDate, Loading, PageHead, Rows, useAsync } from "../ui";
+import { useNav } from "../App";
+import { Card, Chip, ErrorBox, fmtDate, Loading, Notice, PageHead, Rows, useAsync } from "../ui";
 
-export function Profile({ user }: PageProps) {
+export function Profile() {
+  const { user } = useNav();
   const { data, error, loading } = useAsync(() => api.get("/api/profile"), []);
   const [pw, setPw] = useState({ current_password: "", new_password: "", confirm: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -13,41 +15,29 @@ export function Profile({ user }: PageProps) {
     if (pw.new_password !== pw.confirm) { setMsg({ ok: false, text: "The new passwords do not match." }); return; }
     try {
       const r = await api.post("/api/auth/password", { current_password: pw.current_password, new_password: pw.new_password });
-      setMsg({ ok: true, text: r.ok });
-      setPw({ current_password: "", new_password: "", confirm: "" });
+      setMsg({ ok: true, text: r.ok }); setPw({ current_password: "", new_password: "", confirm: "" });
     } catch (e: any) { setMsg({ ok: false, text: e.message }); }
   };
   return (
-    <div>
-      <PageHead title="Profile" sub={`${user.username} · ${user.role_label}`} />
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <Card title="Your details">
-          <div className="p-4"><Rows rows={[["Name", data.user.full_name], ["Username", data.user.username], ["Email", data.user.email || "—"], ["Role", data.user.role_label],
-            ["Workspace", data.user.workspace === "admin" ? "Administration" : "Knowledge workspace"], ["Member since", fmtDate(data.user.created_at)], ["Last sign-in", fmtDate(data.user.last_login, true)]]} /></div>
-        </Card>
-        <Card title="Change password">
-          <div className="p-4 space-y-2">
-            <input className="inp w-full" type="password" placeholder="Current password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} />
-            <input className="inp w-full" type="password" placeholder="New password (8+ characters)" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} />
-            <input className="inp w-full" type="password" placeholder="Repeat new password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
-            {msg && <div className={msg.ok ? "text-good text-[13px]" : "text-crit text-[13px]"}>{msg.text}</div>}
-            <button className="btn btn-primary w-full" disabled={!pw.current_password || pw.new_password.length < 8} onClick={change}>Change password</button>
-          </div>
-        </Card>
-        <Card title="Sign-in history">
-          <table className="w-full text-[13px]"><tbody>{data.signins.map((s: any) => (
-            <tr key={s.id}><td className="td mono whitespace-nowrap">{fmtDate(s.at, true)}</td><td className="td">{s.success ? <Chip tone="green">✓ Signed in</Chip> : <Chip tone="red">✕ {s.detail}</Chip>}</td></tr>
-          ))}</tbody></table>
+    <>
+      <PageHead title="Your profile" icon={<UserCircle size={20} />} />
+      <div className="grid lg:grid-cols-2 gap-4">
+        <Card title="Account"><div className="p-5"><Rows rows={[["Name", user.full_name], ["Username", user.username], ["Role", user.role_label],
+          ["Startups", user.startups.length ? user.startups.map((s) => <Chip key={s} className="mr-1">{s}</Chip>) : "—"], ["Last sign-in", fmtDate(user.last_login, true)]]} /></div></Card>
+        <Card title="Change password"><div className="p-5 space-y-2">
+          {(["current_password", "new_password", "confirm"] as const).map((k) => (
+            <input key={k} type="password" className="inp w-full" placeholder={{ current_password: "Current password", new_password: "New password (8+ characters)", confirm: "Repeat new password" }[k]}
+              value={pw[k]} onChange={(e) => setPw({ ...pw, [k]: e.target.value })} />
+          ))}
+          {msg && <Notice tone={msg.ok ? "green" : "red"}>{msg.text}</Notice>}
+          <button className="btn btn-primary" onClick={change} disabled={!pw.current_password || pw.new_password.length < 8}>Change password</button>
+        </div></Card>
+        <Card title="Recent sign-ins" className="lg:col-span-2">
+          <table className="w-full text-[13px]"><tbody>
+            {data.signins.map((s: any) => <tr key={s.id}><td className="td">{fmtDate(s.at, true)}</td><td className="td">{s.success ? <Chip tone="green">signed in</Chip> : <Chip tone="red">{s.detail}</Chip>}</td></tr>)}
+          </tbody></table>
         </Card>
       </div>
-      <Card title="Your activity" sub="from the audit log" className="mt-3">
-        <table className="w-full text-[13px]">
-          <thead><tr><th className="th">When</th><th className="th">Action</th><th className="th">Object</th><th className="th">Change</th></tr></thead>
-          <tbody>{data.activity.map((a: any) => (
-            <tr key={a.seq}><td className="td mono whitespace-nowrap">{fmtDate(a.at, true)}</td><td className="td font-medium">{a.action}</td><td className="td mono">{a.object || "—"}</td><td className="td text-muted">{a.prev_value && <s className="mr-1">{a.prev_value}</s>}{a.new_value}</td></tr>
-          ))}</tbody>
-        </table>
-      </Card>
-    </div>
+    </>
   );
 }

@@ -1,238 +1,132 @@
-"""Indic language detection & translation layer (backend/app/translator.py)."""
+"""Indic language detection and translation to English.
+
+Detection looks at Unicode script ranges (Devanagari, Tamil, Telugu, Kannada, Malayalam, Bengali,
+Gujarati) and at romanised code-switched cues (Tanglish, Hinglish). English text is passed through.
+
+When a translator is configured (``TRANSLATOR_PROVIDER`` = sarvam | google | bhashini, with
+``TRANSLATOR_API_URL`` / ``TRANSLATOR_API_KEY``) the text is sent in pieces of at most 900
+characters, cut at sentence or line ends, and the pieces are joined again. Without one — or when
+the call fails — the original text is kept and the document is marked "not translated", so
+nothing is made up. The original text is always stored next to the English text.
+"""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Dict, Tuple
+from typing import Dict, List, Tuple
 
 import httpx
 
 from .config import get_settings
-from .models import PipelineStepStatus
 
-# Unicode script ranges for major Indian languages
 INDIC_SCRIPT_RANGES: Dict[str, Tuple[int, int]] = {
-    "hi": (0x0900, 0x097F),  # Devanagari (Hindi / Marathi)
-    "bn": (0x0980, 0x09FF),  # Bengali
-    "gu": (0x0A80, 0x0AFF),  # Gujarati
-    "ta": (0x0B80, 0x0BFF),  # Tamil
-    "te": (0x0C00, 0x0C7F),  # Telugu
-    "kn": (0x0C80, 0x0CFF),  # Kannada
-    "ml": (0x0D00, 0x0D7F),  # Malayalam
+    "hi": (0x0900, 0x097F), "bn": (0x0980, 0x09FF), "gu": (0x0A80, 0x0AFF), "ta": (0x0B80, 0x0BFF),
+    "te": (0x0C00, 0x0C7F), "kn": (0x0C80, 0x0CFF), "ml": (0x0D00, 0x0D7F),
 }
-
-# Common Romanized Tanglish / Hinglish conversational cues in code-switched transcripts
-ROMANIZED_INDIC_MARKERS = {
-    "ta-Latn": [
-        "illa", "vendam", "panna", "pannalam", "romba", "ippo", "adhukku", "namma",
-        "seri", "la?", "da ", "pa ", "irukku", "aagudhu", "mudiyadhu", "venum",
-    ],
-    "hi-Latn": [
-        "nahi", "karna", "karenge", "kyunki", "abhi", "hamara", "theek", "bhai",
-        "yaar", "hogaya", "chahiye", "lekin", "matlab", "samjhe",
-    ],
+ROMANIZED_MARKERS = {
+    "ta-Latn": ["illa", "vendam", "pannalam", "romba", "ippo", "adhukku", "namma", "irukku", "aagudhu",
+                "mudiyadhu", "venum"],
+    "hi-Latn": ["nahi", "karna", "karenge", "kyunki", "abhi", "hamara", "theek", "hogaya", "chahiye", "lekin",
+                "matlab"],
 }
-
-LANGUAGE_LABELS = {
-    "en": "English",
-    "hi": "Hindi (Devanagari)",
-    "ta": "Tamil",
-    "te": "Telugu",
-    "kn": "Kannada",
-    "ml": "Malayalam",
-    "bn": "Bengali",
-    "gu": "Gujarati",
-    "ta-Latn": "Tamil-English (Code-switched)",
-    "hi-Latn": "Hindi-English (Code-switched)",
-}
+LANGUAGE_LABELS = {"en": "English", "hi": "Hindi", "ta": "Tamil", "te": "Telugu", "kn": "Kannada",
+                   "ml": "Malayalam", "bn": "Bengali", "gu": "Gujarati", "ta-Latn": "Tamil-English (code-switched)",
+                   "hi-Latn": "Hindi-English (code-switched)"}
+PIECE = 900
 
 
 @dataclass
 class TranslationResult:
     original_language: str
-    translated_text: str
-    step_status: PipelineStepStatus
+    text: str
+    status: str  # skipped | translated | not_translated
+    detail: str
 
 
 def detect_language(text: str) -> str:
-    """Detect Indic scripts or Romanized code-switched Indic text."""
-    script_counts: Dict[str, int] = {lang: 0 for lang in INDIC_SCRIPT_RANGES}
+    counts = {lang: 0 for lang in INDIC_SCRIPT_RANGES}
+    letters = 0
     for ch in text:
-        cp = ord(ch)
-        for lang, (lo, hi) in INDIC_SCRIPT_RANGES.items():
-            if lo <= cp <= hi:
-                script_counts[lang] += 1
-
-    best_script = max(script_counts, key=lambda k: script_counts[k])
-    if script_counts[best_script] >= 3:
-        return best_script
-
-    lowered = f" {text.lower()} "
-    for code, markers in ROMANIZED_INDIC_MARKERS.items():
-        hits = sum(1 for m in markers if re.search(rf"\b{re.escape(m.strip())}\b", lowered))
-        if hits >= 2:
-            return code
-
+        if ch.isalpha():
+            letters += 1
+            cp = ord(ch)
+            for lang, (lo, hi) in INDIC_SCRIPT_RANGES.items():
+                if lo <= cp <= hi:
+                    counts[lang] += 1
+                    break
+    if letters:
+        lang, n = max(counts.items(), key=lambda kv: kv[1])
+        if n / letters > 0.2:
+            return lang
+    words = re.findall(r"[a-z]+", text.lower())
+    if words:
+        for code, markers in ROMANIZED_MARKERS.items():
+            hits = sum(1 for w in words if w in markers)
+            if hits >= 3 and hits / len(words) > 0.02:
+                return code
     return "en"
 
 
-def _stub_translate_code_switched(text: str, lang_code: str) -> str:
-    """Provide clean readable English translation in stub mode for Indic/code-switched text."""
-    # Phrase-level glossary for common engineering code-switched phrases (Hindi/Tamil + English)
-    replacements = {
-        "நாம்": "we",
-        "இப்போது": "currently",
-        "வேண்டாம்": "do not use",
-        "ஏனென்றால்": "because",
-        "அதிகமாக": "excessively",
-        "अभी": "currently",
-        "नहीं": "not",
-        "क्योंकि": "because",
-        "हम": "we",
-        "vendam": "should avoid",
-        "pannalam": "can adopt",
-        "panna": "to implement",
-        "mudiyadhu": "cannot support",
-        "romba": "very",
-        "adhukku": "for that",
-        "namma": "our",
-        "nahi": "not",
-        "kyunki": "because",
-        "karenge": "will implement",
-        "karna": "to do",
-        "chahiye": "need",
-    }
-    translated = text
-    for src, tgt in replacements.items():
-        translated = re.sub(re.escape(src), tgt, translated, flags=re.IGNORECASE)
-
-    # Strip remaining non-ASCII Indic script runs into clean annotation if any remain unmapped
-    has_native_script = any(ord(c) > 127 and not c.isspace() for c in translated)
-    if has_native_script:
-        # Keep English technical terms intact and annotate stub translation
-        ascii_parts = re.sub(r"[^\x00-\x7F]+", " ", translated)
-        ascii_parts = re.sub(r"\s+", " ", ascii_parts).strip()
-        lang_label = LANGUAGE_LABELS.get(lang_code, lang_code)
-        return (
-            f"[Translated from {lang_label} via Translator Stub]: {ascii_parts}"
-            if ascii_parts
-            else f"[Translated from {lang_label} via Translator Stub]: {text}"
-        )
-
-    return translated
+def pieces(text: str, size: int = PIECE) -> List[str]:
+    out, cur = [], ""
+    for part in re.split(r"(?<=[.!?।])\s+|\n", text):
+        if not part.strip():
+            continue
+        while len(part) > size:
+            out.append(part[:size])
+            part = part[size:]
+        if cur and len(cur) + len(part) + 1 > size:
+            out.append(cur)
+            cur = ""
+        cur += (" " if cur else "") + part
+    if cur:
+        out.append(cur)
+    return out
 
 
-class TranslatorAdapter:
-    """Modular adapter for Sarvam AI / Bhashini / Google Translate APIs."""
+def _translate_piece(client: httpx.Client, piece: str, lang: str) -> str:
+    s = get_settings()
+    url = s.TRANSLATOR_API_URL.rstrip("/")
+    if s.TRANSLATOR_PROVIDER == "sarvam":
+        if url in ("https://sarvam.ai", "https://api.sarvam.ai"):
+            url = "https://api.sarvam.ai/translate"
+        r = client.post(url, headers={"api-subscription-key": s.TRANSLATOR_API_KEY},
+                        json={"input": piece, "source_language_code": "auto", "target_language_code": "en-IN",
+                              "mode": "formal", "model": "mayura:v1"})
+        r.raise_for_status()
+        return r.json().get("translated_text") or ""
+    if s.TRANSLATOR_PROVIDER == "google":
+        r = client.post(url, params={"key": s.TRANSLATOR_API_KEY},
+                        json={"q": piece, "source": lang.split("-")[0], "target": "en", "format": "text"})
+        r.raise_for_status()
+        return r.json()["data"]["translations"][0]["translatedText"]
+    headers = {"Authorization": s.TRANSLATOR_API_KEY}
+    if s.TRANSLATOR_USER_ID:
+        headers["userID"] = s.TRANSLATOR_USER_ID
+    r = client.post(url, headers=headers, json={"text": piece, "source_language": lang.split("-")[0],
+                                                "target_language": "en"})
+    r.raise_for_status()
+    data = r.json()
+    return data.get("translated_text") or data.get("translation") or data.get("output") or ""
 
-    def __init__(self) -> None:
-        self.settings = get_settings()
 
-    def translate_to_english(self, raw_text: str) -> TranslationResult:
-        lang = detect_language(raw_text)
-        if lang == "en":
-            return TranslationResult(
-                original_language="en",
-                translated_text=raw_text,
-                step_status=PipelineStepStatus(
-                    step="Indic Translator",
-                    status="skipped",
-                    detail="Detected English text; translation not required.",
-                ),
-            )
-
-        s = self.settings
-        lang_label = LANGUAGE_LABELS.get(lang, lang)
-        base_lang = lang.split("-")[0]
-
-        if s.TRANSLATOR_API_URL and s.TRANSLATOR_API_KEY:
-            try:
-                url = s.TRANSLATOR_API_URL.strip().rstrip("/")
-                if s.TRANSLATOR_PROVIDER == "sarvam" and url in {
-                    "https://sarvam.ai",
-                    "http://sarvam.ai",
-                    "https://api.sarvam.ai",
-                }:
-                    url = "https://api.sarvam.ai/translate"
-
-                with httpx.Client(timeout=30.0) as client:
-                    if s.TRANSLATOR_PROVIDER == "sarvam":
-                        resp = client.post(
-                            url,
-                            headers={
-                                "api-subscription-key": s.TRANSLATOR_API_KEY,
-                                "Content-Type": "application/json",
-                            },
-                            json={
-                                "input": raw_text[:1000],
-                                "source_language_code": "auto",
-                                "target_language_code": "en-IN",
-                                "mode": "formal",
-                                "model": "mayura:v1",
-                            },
-                        )
-                        resp.raise_for_status()
-                        data = resp.json()
-                        translated = data.get("translated_text") or data.get("output") or raw_text
-
-                    elif s.TRANSLATOR_PROVIDER == "google":
-                        resp = client.post(
-                            url,
-                            params={"key": s.TRANSLATOR_API_KEY},
-                            json={"q": raw_text, "source": base_lang, "target": "en", "format": "text"},
-                        )
-                        resp.raise_for_status()
-                        data = resp.json()
-                        translated = data["data"]["translations"][0]["translatedText"]
-
-                    else:
-                        # Bhashini ULCA / generic REST translator
-                        headers = {"Authorization": s.TRANSLATOR_API_KEY, "Content-Type": "application/json"}
-                        if s.TRANSLATOR_USER_ID:
-                            headers["userID"] = s.TRANSLATOR_USER_ID
-                        resp = client.post(
-                            url,
-                            headers=headers,
-                            json={"text": raw_text, "source_language": base_lang, "target_language": "en"},
-                        )
-                        resp.raise_for_status()
-                        data = resp.json()
-                        translated = (
-                            data.get("translated_text")
-                            or data.get("translation")
-                            or data.get("output")
-                            or raw_text
-                        )
-
-                return TranslationResult(
-                    original_language=lang,
-                    translated_text=translated.strip(),
-                    step_status=PipelineStepStatus(
-                        step="Indic Translator",
-                        status="completed",
-                        detail=f"Detected {lang_label}; translated to English via {s.TRANSLATOR_PROVIDER} API.",
-                    ),
-                )
-            except Exception as exc:
-                stubbed = _stub_translate_code_switched(raw_text, lang)
-                return TranslationResult(
-                    original_language=lang,
-                    translated_text=stubbed,
-                    step_status=PipelineStepStatus(
-                        step="Indic Translator",
-                        status="stubbed",
-                        detail=f"Detected {lang_label}. Live translator failed ({exc}); used stub fallback.",
-                    ),
-                )
-
-        stubbed = _stub_translate_code_switched(raw_text, lang)
-        return TranslationResult(
-            original_language=lang,
-            translated_text=stubbed,
-            step_status=PipelineStepStatus(
-                step="Indic Translator",
-                status="stubbed",
-                detail=f"Detected {lang_label}; translated via Indic stub (set TRANSLATOR_API_URL/KEY for live API).",
-            ),
-        )
+def translate_to_english(text: str, enabled: bool = True) -> TranslationResult:
+    lang = detect_language(text)
+    label = LANGUAGE_LABELS.get(lang, lang)
+    if lang == "en":
+        return TranslationResult("en", text, "skipped", "English; no translation needed.")
+    s = get_settings()
+    if not (enabled and s.translator_configured):
+        return TranslationResult(lang, text, "not_translated",
+                                 f"Detected {label}. No translator configured; the original text is kept.")
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            parts = [_translate_piece(client, p, lang) for p in pieces(text)]
+        if not all(parts):
+            raise ValueError("empty translation returned")
+        return TranslationResult(lang, "\n".join(parts), "translated",
+                                 f"Detected {label}; translated with {s.TRANSLATOR_PROVIDER} in {len(parts)} piece(s).")
+    except Exception as exc:  # keep the original rather than inventing a translation
+        return TranslationResult(lang, text, "not_translated",
+                                 f"Detected {label}. Translator failed ({type(exc).__name__}); original text kept.")

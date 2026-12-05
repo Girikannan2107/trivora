@@ -1,0 +1,68 @@
+# Echo: architecture
+
+![Architecture](images/architecture.svg)
+
+## Components
+
+| Layer | Technology | Where it runs |
+|---|---|---|
+| Web app | React 18, TypeScript, Vite, Tailwind, lucide icons | Vercel (static) |
+| API proxy | Starlette + httpx (`api/index.py`) | Vercel Python function |
+| API | FastAPI, SQLAlchemy Core (`backend/app`) | Databricks App (or Docker / local) |
+| Store | Postgres (Supabase / Lakebase); SQLite locally | managed Postgres |
+| Run tracking | `runs` table + optional MLflow REST mirror | Databricks managed MLflow |
+| Models (optional) | Gemma (OpenAI-compatible chat), Gemini embeddings, Sarvam translate | provider APIs |
+
+## Backend modules (`backend/app`)
+
+| Module | Responsibility |
+|---|---|
+| `access.py` | Turns a user into a `Scope` and every knowledge query into a SQL `WHERE` clause. Derived rows (chunks, memories, edges, discoveries, cemetery sources) are returned only if every row they come from is visible. |
+| `security.py` | Password hashing (PBKDF2), signed session tokens, sign-in lockout (5 failures → 5 minutes), cookie / `X-Echo-Session` / bearer sources. |
+| `parsing.py` | pdf, docx, pptx, md, txt, eml, csv, vtt → text with pages; meeting transcripts detected. |
+| `translator.py` | Detects Indian-language text and translates it to English in 900-character pieces. The original is kept, and a failure is recorded rather than hidden. |
+| `pipeline.py` | Ingest → parse → translate → chunk → embed → extract → verify → link → cemetery → discover, as one tracked run. Also handles reprocess, delete, visibility change, chunk edit with revisions, and re-embed. |
+| `extract.py` | Memory units (decision, issue, solution, change, stop, lesson, fact, idea) with *why*, *who* and *when*. Uses the LLM when configured (replies validated), otherwise rules. |
+| `memory.py` | Supersede and contradiction proposals; timeline; facts *as of* a date; decision history. |
+| `retrieval.py` | BM25 with concept expansion, dense vectors, phrase graph with Personalized PageRank, RRF fusion and a coverage rerank. The index is cached per scope and data version. |
+| `ask.py` | Follow-up rewrite, evidence check, cited answers (LLM or extractive), superseded-decision notes, conversations. |
+| `discovery.py` | Finds the same *mechanism* (a shared symptom plus a shared domain concept) in other startups' issues and solutions, and checks ideas against cemetery records. Each candidate is judged; look-alikes are kept with the reason they were rejected. Owners and assigned mentors are notified. |
+| `cemetery.py` | Stopped ideas merged across documents, reason category, *what changed since*, revivals, lessons with feedback. |
+| `review.py` | Review inbox for proposals (supersede, contradiction, cemetery, lesson, low-confidence units): confirm / reject / need info / undo. |
+| `governance.py` | Audit log (append-only, hash-chained, CSV export) and tunable settings. |
+| `tracking.py` | Runs with steps, params and metrics; MLflow mirroring (Databricks M2M token). |
+| `evaluate.py` | Answers, citations, baseline, recall@5, discovery, memory and leak checks. Also a CLI. |
+| `seed.py` | SAMPLE dataset, demo accounts, replay of manager review actions. |
+
+## Data model (main tables)
+
+| Table | Holds |
+|---|---|
+| `users`, `signins` | accounts, roles, assigned startups; every sign-in attempt |
+| `startups` | name, cohort, domain, assigned mentors |
+| `documents` | owner, startup, visibility, date, language, processing status |
+| `chunks`, `revisions` | text, section, page, vector + encoder signature; every manual edit |
+| `memories` | kind, statement, why, who, valid_from / invalid_at, status, confidence |
+| `edges`, `proposals`, `decisions` | supersedes / contradicts links with reasoning; review items and their outcomes |
+| `cemetery`, `lessons` | stopped-idea records with sources; hub lessons with feedback |
+| `discoveries`, `notifications` | forgotten-knowledge matches (and rejected look-alikes); alerts |
+| `conversations`, `messages` | Ask Echo history |
+| `runs`, `llm_calls` | tracked pipeline runs with steps; model usage and cost |
+| `audit`, `syslog`, `app_settings` | hash-chained audit log; system log; tunable thresholds |
+
+## Trust boundaries
+
+1. **Browser → Vercel.**
+   - The session is an HttpOnly, Secure, SameSite=Lax cookie.
+   - No token is kept in JavaScript storage.
+2. **Vercel → Databricks.**
+   - The Databricks token belongs to a service principal with *CAN USE* on the app only.
+   - The browser never receives it.
+3. **API → database.**
+   - Every read is scoped in SQL.
+   - The evaluation checks this independently: it compares every user against every document through search, ask, discovery, cemetery and timeline.
+4. **API → model providers.**
+   - Only passages the asker may read are sent.
+   - Uploaded text is treated as data inside a delimited block, never as instructions.
+   - Model output is validated: JSON schema, citation numbers, evidence ids.
+   - There is a spending cap.

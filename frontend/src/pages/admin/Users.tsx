@@ -1,59 +1,56 @@
 import { useState } from "react";
+import { Users as UsersIcon } from "lucide-react";
 import { api } from "../../api";
-import type { PageProps } from "../../App";
 import { Card, Chip, ErrorBox, fmtDate, Loading, Notice, PageHead, useAsync } from "../../ui";
 
-export function Users({ user }: PageProps) {
+export function UsersPage() {
   const { data, error, loading, reload } = useAsync(() => api.get("/api/admin/users"), []);
-  const [form, setForm] = useState({ username: "", full_name: "", email: "", role: "analyst", password: "" });
+  const startups = useAsync(() => api.get("/api/startups"), []);
+  const [form, setForm] = useState({ username: "", full_name: "", role: "founder", password: "", startups: [] as string[], title: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   if (error) return <ErrorBox error={error} />;
   if (loading || !data) return <Loading />;
-  const create = async () => {
-    try { const u = await api.post("/api/admin/users", form); setMsg({ ok: true, text: `Created ${u.username} (${u.role_label}).` }); setForm({ username: "", full_name: "", email: "", role: "analyst", password: "" }); reload(); }
-    catch (e: any) { setMsg({ ok: false, text: e.message }); }
-  };
   const patch = async (id: string, body: any, label: string) => {
-    try { await api.patch(`/api/admin/users/${id}`, body); setMsg({ ok: true, text: label }); reload(); }
+    try { await api.patch(`/api/admin/users/${id}`, body); setMsg({ ok: true, text: label }); reload(); } catch (e: any) { setMsg({ ok: false, text: e.message }); }
+  };
+  const create = async () => {
+    try { const u = await api.post("/api/admin/users", form); setMsg({ ok: true, text: `Created ${u.username} (${u.role_label}).` }); setForm({ username: "", full_name: "", role: "founder", password: "", startups: [], title: "" }); reload(); }
     catch (e: any) { setMsg({ ok: false, text: e.message }); }
   };
   return (
-    <div>
-      <PageHead title="Users" sub="one sign-in per person · the role decides the workspace · administrators record no review decisions" />
-      {msg && <Notice tone={msg.ok ? "green" : "red"}>{msg.text}</Notice>}
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-3 items-start">
-        <Card title="Accounts" sub={`${data.length}`}>
-          <table className="w-full text-[13px]">
-            <thead><tr><th className="th">Username</th><th className="th">Name</th><th className="th">Role</th><th className="th">Status</th><th className="th">Last sign-in</th><th className="th">Actions</th></tr></thead>
-            <tbody>{data.map((u: any) => (
-              <tr key={u.id}>
-                <td className="td mono">{u.username}</td><td className="td">{u.full_name}<div className="text-[11.5px] text-faint">{u.email}</div></td>
-                <td className="td">
-                  <select className="inp" value={u.role} disabled={u.id === user.id} onChange={(e) => patch(u.id, { role: e.target.value }, `${u.username} is now ${e.target.value}.`)}>
-                    <option value="analyst">Program Analyst</option><option value="learner">Founder / Learner</option><option value="admin">Administrator</option>
-                  </select>
-                </td>
-                <td className="td">{u.active ? <Chip tone="green">Active</Chip> : <Chip tone="red">Disabled</Chip>}{u.locked_until && new Date(u.locked_until) > new Date() && <Chip tone="amber" className="ml-1">Locked</Chip>}</td>
-                <td className="td mono text-[12px] whitespace-nowrap">{fmtDate(u.last_login, true)}</td>
-                <td className="td whitespace-nowrap">
-                  {u.id !== user.id && <button className="btn mr-1" onClick={() => patch(u.id, { active: !u.active }, `${u.username} ${u.active ? "disabled" : "enabled"}.`)}>{u.active ? "Disable" : "Enable"}</button>}
-                  <button className="btn" onClick={() => { const p = prompt(`New password for ${u.username} (8+ characters)`); if (p) patch(u.id, { reset_password: p }, `Password reset for ${u.username}.`); }}>Reset password</button>
-                </td>
-              </tr>))}</tbody>
-          </table>
+    <>
+      <PageHead title="Users & Access" icon={<UsersIcon size={20} />} sub="Founders see their own startup and the programme; mentors see their assigned startups; the programme manager sees everything." />
+      {msg && <Notice tone={msg.ok ? "green" : "red"} className="mb-4">{msg.text}</Notice>}
+      <div className="grid xl:grid-cols-[1fr_340px] gap-4">
+        <Card>
+          <table className="w-full text-[13px]"><thead><tr><th className="th">User</th><th className="th">Role</th><th className="th">Startups</th><th className="th">Last sign-in</th><th className="th">Status</th></tr></thead>
+            <tbody>{data.users.map((u: any) => (
+              <tr key={u.id}><td className="td"><div className="font-medium">{u.full_name}</div><div className="mono text-[12px] text-faint">{u.username}</div></td>
+                <td className="td"><select className="inp h-8" value={u.role} onChange={(e) => patch(u.id, { role: e.target.value, startups: e.target.value === "founder" ? u.startups.slice(0, 1) : u.startups }, `Role changed for ${u.username}.`)}>
+                  {Object.entries(data.roles).map(([k, l]: any) => <option key={k} value={k}>{l}</option>)}</select></td>
+                <td className="td">{u.startups.map((s: string) => <Chip key={s} className="mr-1">{s}</Chip>)}</td>
+                <td className="td whitespace-nowrap">{fmtDate(u.last_login, true)}</td>
+                <td className="td"><button className="btn btn-sm" onClick={() => patch(u.id, { active: !u.active }, `${u.username} ${u.active ? "disabled" : "enabled"}.`)}>{u.active ? "Active · disable" : "Disabled · enable"}</button></td></tr>
+            ))}</tbody></table>
         </Card>
-        <Card title="New login">
-          <div className="p-4 space-y-2">
-            <input className="inp w-full" placeholder="Username (a-z, 0-9, . _ -)" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-            <input className="inp w-full" placeholder="Full name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
-            <input className="inp w-full" placeholder="Email (optional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            <select className="inp w-full" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}><option value="analyst">Program Analyst — ingest, review, learn</option><option value="learner">Founder / Learner — learn, radar, ask</option><option value="admin">Administrator — platform control</option></select>
-            <input className="inp w-full" type="password" placeholder="Initial password (8+ characters)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-            <button className="btn btn-primary w-full" disabled={form.username.length < 3 || form.full_name.length < 2 || form.password.length < 8} onClick={create}>Create login</button>
-            <div className="text-[11.5px] text-faint">After 5 failed attempts an account is locked for 5 minutes. Every change here is written to the audit log.</div>
-          </div>
-        </Card>
+        <Card title="Add a user"><div className="p-4 space-y-2">
+          <input className="inp w-full" placeholder="username (lowercase)" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
+          <input className="inp w-full" placeholder="Full name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
+          <input className="inp w-full" placeholder="Title (e.g. Founder · AgroSense)" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          <select className="inp w-full" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>{Object.entries(data.roles).map(([k, l]: any) => <option key={k} value={k}>{l}</option>)}</select>
+          {(form.role === "founder" || form.role === "mentor") && (
+            <div className="flex flex-wrap gap-2">{startups.data?.map((s: any) => (
+              <label key={s.id} className="text-[13px] flex items-center gap-1"><input type={form.role === "founder" ? "radio" : "checkbox"} name="st" checked={form.startups.includes(s.name)}
+                onChange={(e) => setForm({ ...form, startups: form.role === "founder" ? [s.name] : e.target.checked ? [...form.startups, s.name] : form.startups.filter((x) => x !== s.name) })} />{s.name}</label>
+            ))}</div>
+          )}
+          <input className="inp w-full" type="password" placeholder="Initial password (8+)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <button className="btn btn-primary w-full" onClick={create}>Create user</button>
+        </div></Card>
       </div>
-    </div>
+      <Card title="Recent sign-ins" className="mt-4">
+        <table className="w-full text-[13px]"><tbody>{data.signins.map((s: any) => <tr key={s.id}><td className="td">{fmtDate(s.at, true)}</td><td className="td mono">{s.username}</td><td className="td">{s.success ? <Chip tone="green">ok</Chip> : <Chip tone="red">{s.detail}</Chip>}</td></tr>)}</tbody></table>
+      </Card>
+    </>
   );
 }
