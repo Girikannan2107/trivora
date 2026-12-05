@@ -19,6 +19,12 @@ export function Review({ user, nav, path, refreshChrome }: PageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cases, selectedId, view]);
 
+  // Like sentra's bench: after a decision, move to the next case in the queue.
+  const nextOf = (id: string) => {
+    const i = cases.findIndex((x: any) => x.id === id);
+    const rest = cases.filter((x: any) => x.id !== id);
+    return rest.length ? rest[Math.min(Math.max(i, 0), rest.length - 1)].id : "";
+  };
   const c = list.data?.counts ?? {};
   return (
     <div>
@@ -52,7 +58,7 @@ export function Review({ user, nav, path, refreshChrome }: PageProps) {
             ))}
             {list.data && !cases.length && <Empty>No cases here. The engine raises one whenever a new memory may change an older one.</Empty>}
           </Card>
-          {selectedId ? <CaseView id={selectedId} user={user} nav={nav} onDecided={() => { list.reload(); refreshChrome(); }} /> : <Card><Empty>Choose a case.</Empty></Card>}
+          {selectedId ? <CaseView id={selectedId} user={user} nav={nav} nextId={nextOf(selectedId)} onDecided={() => { list.reload(); refreshChrome(); }} /> : <Card><Empty>Choose a case.</Empty></Card>}
         </div>
       )}
     </div>
@@ -76,7 +82,7 @@ function MemoryPanel({ m, label }: { m: any; label: string }) {
   );
 }
 
-function CaseView({ id, user, nav, onDecided }: { id: string; user: any; nav: (to: string) => void; onDecided: () => void }) {
+function CaseView({ id, user, nav, nextId, onDecided }: { id: string; user: any; nav: (to: string) => void; nextId: string; onDecided: () => void }) {
   const { data, error, loading, setData } = useAsync(() => api.get(`/api/review/${id}`), [id]);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -95,6 +101,7 @@ function CaseView({ id, user, nav, onDecided }: { id: string; user: any; nav: (t
       setData(r.case);
       setMsg({ tone: "ok", text: decision === "confirm" ? "Confirmed — the memory graph is updated and the decision is in the audit log." : decision === "reject" ? "Rejected — nothing in the graph changed." : "Marked as needing information." });
       onDecided();
+      if (nextId) setTimeout(() => nav(`review/${nextId}`), 700);
     } catch (e: any) {
       setMsg({ tone: "err", text: e.message });
     } finally {
@@ -114,6 +121,21 @@ function CaseView({ id, user, nav, onDecided }: { id: string; user: any; nav: (t
       setBusy(false);
     }
   };
+
+  // Keyboard decisions, as on sentra's bench: 1 confirm · 2 reject · 3 need more information.
+  useEffect(() => {
+    if (!canDecide || decided) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (busy || e.ctrlKey || e.metaKey || e.altKey || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+      if (e.key === "1") act("confirm");
+      else if (e.key === "2") act("reject");
+      else if (e.key === "3") { if (note.trim()) act("need_info"); else setMsg({ tone: "err", text: "Write what is needed in the note first, then press 3." }); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canDecide, decided, busy, note, id]);
 
   const explanation = useMemo(() => {
     if (!data) return "";
@@ -185,11 +207,11 @@ function CaseView({ id, user, nav, onDecided }: { id: string; user: any; nav: (t
         {msg && <div className={cx("text-[13px] mb-2", msg.tone === "ok" ? "text-good" : "text-crit")}>{msg.text}</div>}
         {canDecide && !decided && (
           <div className="flex flex-wrap items-center gap-2">
-            <button className="btn btn-lg btn-danger" disabled={busy} onClick={() => act("confirm")}>▲ Confirm</button>
-            <button className="btn btn-lg" disabled={busy} onClick={() => act("reject")}>Reject</button>
-            <button className="btn btn-lg" disabled={busy || !note.trim()} onClick={() => act("need_info")} title={!note.trim() ? "Write what is needed first" : ""}>? Need more information</button>
+            <button className="btn btn-lg btn-danger" disabled={busy} onClick={() => act("confirm")}><kbd className="mono text-[11px] opacity-80 mr-1">1</kbd>▲ Confirm</button>
+            <button className="btn btn-lg" disabled={busy} onClick={() => act("reject")}><kbd className="mono text-[11px] text-faint mr-1">2</kbd>Reject</button>
+            <button className="btn btn-lg" disabled={busy || !note.trim()} onClick={() => act("need_info")} title={!note.trim() ? "Write what is needed first" : ""}><kbd className="mono text-[11px] text-faint mr-1">3</kbd>? Need more information</button>
             <input className="inp h-11 flex-1 min-w-[200px]" placeholder="Note (required for 'need more information')" value={note} onChange={(e) => setNote(e.target.value)} />
-            <span className="text-[12px] text-muted max-w-[200px] text-right">Read both memories and the source first. The engine result above is not a decision.</span>
+            <span className="text-[12px] text-muted max-w-[220px] text-right">Read both memories and the source first. Keys 1 · 2 · 3 decide; the bench then moves to the next case.</span>
           </div>
         )}
         {decided && <div className="text-[13px] text-muted">This case is {data.state}. Use “Undo the last decision” to reopen your own most recent decision.</div>}
