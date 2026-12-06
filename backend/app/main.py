@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import (access, features, hub, layer, ask as ask_mod, cemetery, db, discovery, governance, memory, overview, pipeline, retrieval,
+from . import (access, features, hub, layer, ask as ask_mod, cemetery, db, discovery, governance, memory, memorymap, overview, pipeline, retrieval,
                review, tracking)
 from .config import VERSION, get_settings
 from .governance import audit_event, log
@@ -623,6 +623,19 @@ def search(q: str, baseline: bool = False, top_k: int = 10, user=Anyone):
 @app.get("/api/memory/timeline")
 def memory_timeline(startup: str = "", kind: str = "", as_of: str = "", user=Anyone):
     return memory.timeline(access.scope_of(user), startup or None, kind or None, as_of or None)
+
+
+@app.get("/api/memory/map")
+def memory_map(startup: str = "", kinds: str = "", since: str = "", until: str = "", entities: bool = True,
+               q: str = "", user=Anyone):
+    """Memory Map: the graph of startups, memory units and named entities the user can see (memorymap.py)."""
+    return memorymap.view(access.scope_of(user), startup, [k for k in kinds.split(",") if k], since[:10], until[:10],
+                          entities, q[:500])
+
+
+@app.get("/api/memory/map/node")
+def memory_map_node(id: str, user=Anyone):
+    return memorymap.node(access.scope_of(user), id)
 
 
 @app.get("/api/memory/facts")

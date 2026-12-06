@@ -268,7 +268,9 @@ def eval_leaks(run) -> Dict[str, Any]:
 
 def eval_layer_leaks(run) -> Dict[str, Any]:
     """F1–F5 leak test: no claim, entity mention, evidence or snapshot may cite a hidden document."""
-    from . import access, db, features, layer, seed
+    from fastapi import HTTPException
+
+    from . import access, db, features, layer, memorymap, seed
 
     users = [_user(u["username"]) for u in seed.manifest()["users"]]
     docs = db.rows(db.select(db.documents))
@@ -301,10 +303,26 @@ def eval_layer_leaks(run) -> Dict[str, Any]:
             checks += 1
             if ev_docs(features.replay(u, f"{name} timeline")) & hidden:
                 leaks.append(f"{u['username']}: replay of {name} cites a hidden document")
+        # Memory Map: nodes, search matches and node details
+        checks += 1
+        if {n.get("document_id") for n in memorymap.view(scope)["nodes"]} & hidden:
+            leaks.append(f"{u['username']}: memory map shows a record from a hidden document")
         for d in [d for d in docs if d["id"] in hidden]:
+            for m in db.rows(db.select(db.memories.c.id).where(db.memories.c.document_id == d["id"]).limit(1)):
+                checks += 1
+                try:
+                    memorymap.node(scope, m["id"])
+                    leaks.append(f"{u['username']}: memory map opens a record from {d['filename']}")
+                except HTTPException:
+                    pass
             probe = (d["text"] or "")[:600]
             if len(probe.split()) < 12:
                 continue
+            checks += 1
+            found = memorymap.view(scope, q=probe[:300])
+            ids = {m["id"] for m in found["matches"]}
+            if {n.get("document_id") for n in found["nodes"] if n["id"] in ids} & hidden:
+                leaks.append(f"{u['username']}: memory map search on {d['filename']} text matches a hidden record")
             checks += 2
             if ev_docs(features.radar(u, probe, session_id=f"leak-{d['id']}", paused=True)) & hidden:
                 leaks.append(f"{u['username']}: radar on {d['filename']} text cites a hidden document")

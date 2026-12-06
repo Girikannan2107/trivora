@@ -1,6 +1,6 @@
 # Evaluation report (SAMPLE data)
 
-Engines: LLM off (extractive answers), embeddings `hashing-lexical:768`. Run id `00d1e351-abc5-479d-9718-83b0cf6b1b91`.
+Engines: LLM off (extractive answers), embeddings `hashing-lexical:768`. Run id `65ac8431-ff04-44bb-aec1-09c86136742c`.
 
 ## Ask Echo
 
@@ -78,4 +78,4 @@ Retrieval recall@5 over 20 answerable questions: hybrid **100%**, vector-only 95
 
 ## Leak test — F1–F5 (shared knowledge layer)
 
-204 checks across 10 users: **no leaks**.
+333 checks across 10 users: **no leaks**.

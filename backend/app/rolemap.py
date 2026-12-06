@@ -25,6 +25,7 @@ PAGES: List[Dict[str, Any]] = [
     {"key": "discover", "path": "/discover", "label": "Forgotten Knowledge", "roles": ALL, "api": "/api/discoveries"},
     {"key": "cemetery", "path": "/cemetery", "label": "Knowledge Cemetery", "roles": ALL, "api": "/api/cemetery"},
     {"key": "timeline", "path": "/timeline", "label": "Decision Timeline", "roles": ALL, "api": "/api/memory/timeline"},
+    {"key": "memorymap", "path": "/map", "label": "Memory Map", "roles": ALL, "api": "/api/memory/map"},
     {"key": "radar", "path": "/radar", "label": "Draft Radar", "roles": ALL, "api": None},
     {"key": "review", "path": "/review", "label": "Review Inbox", "roles": STAFF, "api": "/api/review"},
     {"key": "tasks", "path": "/tasks", "label": "Task Queue", "roles": STAFF, "api": "/api/tasks"},
