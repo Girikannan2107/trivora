@@ -185,12 +185,13 @@ def view(scope: access.Scope, startup: str = "", kinds: Sequence[str] = (), sinc
         if until and n["date"] and n["date"] > until:
             continue
         keep.add(k)
-    for e in edges:  # the startups and entities around the kept memories
-        for a, b in ((e["source"], e["target"]), (e["target"], e["source"])):
-            if a in keep and nodes[b]["type"] == "startup":
-                keep.add(b)
-            if a in keep and nodes[b]["type"] == "entity" and entities:
-                keep.add(b)
+    pairs = [(e["source"], e["target"]) for e in edges] + [(e["target"], e["source"]) for e in edges]
+    mem_keep = set(keep)
+    # a startup is shown when one of its kept memories is; never reached through an entity
+    keep |= {b for a, b in pairs if a in mem_keep and nodes[b]["type"] == "startup"}
+    if entities:  # people, systems and policies linked to a kept memory or a kept startup
+        anchors = set(keep)
+        keep |= {b for a, b in pairs if a in anchors and nodes[b]["type"] == "entity"}
     out_edges = [e for e in edges if e["source"] in keep and e["target"] in keep]
     matches = search(scope, q, g, keep) if q.strip() else []
     counts: Dict[str, int] = {}

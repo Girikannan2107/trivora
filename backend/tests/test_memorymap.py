@@ -77,3 +77,20 @@ def test_visibility_change_reaches_a_cached_map(client, manager, founder):
         assert not any("Zephyrion" in m["label"] for m in hits)
     finally:
         client.delete(f"/api/documents/{doc_id}", headers=manager)
+
+
+def test_startup_filter_shows_no_other_startup_through_a_shared_entity(client, manager):
+    g = _map(client, manager, startup="PayKirana", kinds="decision")
+    assert {n["label"] for n in g["nodes"] if n["type"] == "startup"} == {"PayKirana"}
+    ids = {n["id"] for n in g["nodes"]}
+    mems = {n["id"] for n in g["nodes"] if n["type"] == "memory"}
+    anchors = mems | {n["id"] for n in g["nodes"] if n["type"] == "startup"}
+    # a startup shown has a record shown; a person, system or policy shown links to a record or startup shown
+    for n in g["nodes"]:
+        if n["type"] != "memory":
+            near = mems if n["type"] == "startup" else anchors
+            assert any((e["source"] == n["id"] and e["target"] in near) or (e["target"] == n["id"] and e["source"] in near)
+                       for e in g["edges"]), n["label"]
+    # the investor CRM PayKirana depends on stays, even though AgroSense (which also uses it) is not shown
+    assert any(n["label"] == "investor CRM" for n in g["nodes"])
+    assert all(e["source"] in ids and e["target"] in ids for e in g["edges"])
