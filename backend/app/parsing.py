@@ -59,6 +59,7 @@ def safe_filename(name: str) -> str:
 
 MAX_UNPACKED_MB = 200  # a Word or PowerPoint file is a zip; refuse one that expands past this
 MAX_ARCHIVE_RATIO = 200  # or that is compressed more than 200:1 (a "zip bomb")
+MAX_PDF_PAGES = 500  # a 4 MB upload with more pages than this is not a normal hub document
 
 
 def _check_archive(data: bytes, ext: str) -> None:
@@ -156,6 +157,8 @@ def _pdf(data: bytes) -> Parsed:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(data))
+    if len(reader.pages) > MAX_PDF_PAGES:
+        raise ParseError(f"This PDF has {len(reader.pages):,} pages; the limit is {MAX_PDF_PAGES}. Split it and upload the parts.")
     pages = [(i + 1, _pdf_page(p).strip()) for i, p in enumerate(reader.pages)]
     text = "\n\n".join(t for _, t in pages if t)
     if len(text) < 35 * max(len(pages), 1):

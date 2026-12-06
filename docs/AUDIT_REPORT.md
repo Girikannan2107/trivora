@@ -28,7 +28,7 @@ checks it.
 | Deployment | `api/index.py` (Vercel Python function), static files on the Vercel CDN | see DEPLOYMENT.md |
 | Models (optional) | `llm.py` (Gemma, OpenAI-compatible), `embeddings.py` (Gemini / OpenAI-compatible / local hashing), `translator.py` (Sarvam / Google / Bhashini) | every model feature has a heuristic fallback |
 | Tracking | `tracking.py` | every pipeline, answer, discovery and evaluation is a run; optional MLflow REST mirror |
-| Tests | `backend/tests` (121), `scripts/e2e_crawl.mjs` (94 browser checks), `python -m app.evaluate`, `python -m app.regression` | |
+| Tests | `backend/tests` (122), `scripts/e2e_crawl.mjs` (94 browser checks), `python -m app.evaluate`, `python -m app.regression` | |
 
 Internal dependency map of the ingestion path (arrows = "calls"):
 
@@ -107,6 +107,15 @@ None added to `requirements.txt` or `package.json`. MLflow 3.18.0 was installed 
 environment** to run a real tracking server for the mirror test; Echo talks to MLflow over REST and does not
 import it.
 
+**Follow-up security upgrade.** `pip-audit` found published advisories in three pinned packages: pypdf 5.1.0
+(103, almost all crafted-PDF loops or memory exhaustion), starlette 0.41.3 via fastapi 0.115.6 (14: multipart and
+large-file blocking, Range header, Host header) and python-multipart 0.0.20 (12: form parsing). Both
+`requirements.txt` files now pin fastapi 0.165.2 (starlette 1.10.0), pydantic 2.14.4, pydantic-settings 2.16.4,
+python-multipart 0.0.34 and pypdf 7.2.0; `pip-audit` then reports no known vulnerabilities. PDFs over 500 pages
+are refused (`MAX_PDF_PAGES` in `parsing.py`). With these versions: 122 tests pass on SQLite and on PostgreSQL 16,
+the regression check passes, the evaluation is unchanged (0 leaks), and the API boots under uvicorn and ingests a
+SAMPLE PDF. FastAPI now warns that `@app.on_event` is deprecated; it still works.
+
 ## 7. Rules R1–R6 (adapted from TRIVORA `ruleset.py`, commit `777f9db`)
 
 Order of execution on each extracted unit: R2 → R1 → R3 → R4 (the original order). R5 runs when a link is
@@ -151,8 +160,8 @@ All numbers below are from runs in this session.
 
 | Test | Result |
 |---|---|
-| `pytest` on SQLite | **121 passed** (100 before + 21 new) |
-| `pytest` on PostgreSQL 16.15 | **121 passed** |
+| `pytest` on SQLite | **121 passed** (100 before + 21 new); 122 after the dependency upgrade |
+| `pytest` on PostgreSQL 16 | **121 passed**; 122 after the dependency upgrade |
 | `python -m app.regression --check` | **passed** — existing outputs unchanged |
 | `make eval` (fresh SAMPLE database) | identical to before: Ask Echo evidence decision 96%, source recall 100%, citation precision 69%, key fact 100% (24 questions); vector-only baseline source recall 95%; recall@5 hybrid 100% vs vector-only 95%; discovery 10/10; **leak test 774 + 204 checks, 0 leaks**. Known miss unchanged: h05 (founder) answers when it should say there is not enough evidence |
 | Live MLflow 3.18 server | run mirrored, status FINISHED, 3 params, 17 metrics equal to Echo's own record, step trail as tag; with the server down, ingestion still succeeds and the run shows "mirror failed: ConnectError" |

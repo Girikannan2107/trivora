@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from app import db, http_retry, rules, tracking
-from conftest import PASSWORD, login
+from conftest import PASSWORD
 
 STEPS = ["validate", "parse", "translate", "chunk", "extract", "rules", "embed", "index", "link", "cemetery",
          "discover", "claims (F4)"]
@@ -310,6 +310,21 @@ def test_zip_bomb_docx_is_refused(client, manager):
     r = client.post("/api/documents", headers=manager, files={"file": ("big.docx", buf.getvalue())},
                     data={"visibility": "programme"})
     assert r.status_code == 422 and "unpacked" in r.json()["detail"]
+
+
+def test_pdf_with_too_many_pages_is_refused(client, manager):
+    from pypdf import PdfWriter
+
+    from app import parsing
+
+    w = PdfWriter()
+    for _ in range(parsing.MAX_PDF_PAGES + 1):
+        w.add_blank_page(width=72, height=72)
+    buf = io.BytesIO()
+    w.write(buf)
+    r = client.post("/api/documents", headers=manager, files={"file": ("long.pdf", buf.getvalue())},
+                    data={"visibility": "programme"})
+    assert r.status_code == 422 and "limit is" in r.json()["detail"]
 
 
 def test_extra_indexes_exist(client):
