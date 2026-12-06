@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="552" viewBox="0 0 1200 552" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+<title>How a document becomes memory</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#64748B"/></marker>
+<style>.t{font-size:14px;font-weight:600;fill:#0F172A}.s{font-size:11.5px;fill:#475569}.n{font-size:11px;font-weight:700;fill:#fff}.l{stroke:#64748B;stroke-width:1.6;fill:none;marker-end:url(#a)}.zone{font-size:12px;font-weight:700;letter-spacing:.08em;fill:#64748B}.note{font-size:12.5px;fill:#334155}</style></defs>
+<rect width="1200" height="552" fill="#F8FAFC"/>
+<text x="40" y="40" class="zone">HOW A DOCUMENT BECOMES MEMORY · ONE TRACKED RUN, EVERY STEP TIMED AND COUNTED</text>
+<rect x="40" y="64" width="165" height="92" rx="10" fill="#EEF0FF" stroke="#E2E8F0"/>
+<circle cx="60" cy="86" r="11" fill="#0F172A"/><text x="60" y="90" class="n" text-anchor="middle">1</text>
+<text x="78" y="91" class="t">validate</text><text x="54" y="118" class="s">type · size · duplicate</text><text x="54" y="136" class="s">rights · date (R2)</text>
+<path class="l" d="M207 110.0 H229"/>
+<rect x="231" y="64" width="165" height="92" rx="10" fill="#EEF0FF" stroke="#E2E8F0"/>
+<circle cx="251" cy="86" r="11" fill="#0F172A"/><text x="251" y="90" class="n" text-anchor="middle">2</text>
+<text x="269" y="91" class="t">parse</text><text x="245" y="118" class="s">PDF DOCX PPTX EML</text><text x="245" y="136" class="s">CSV VTT MD TXT</text>
+<path class="l" d="M398 110.0 H420"/>
+<rect x="422" y="64" width="165" height="92" rx="10" fill="#EEF0FF" stroke="#E2E8F0"/>
+<circle cx="442" cy="86" r="11" fill="#0F172A"/><text x="442" y="90" class="n" text-anchor="middle">3</text>
+<text x="460" y="91" class="t">translate</text><text x="436" y="118" class="s">22 Indian languages</text><text x="436" y="136" class="s">→ English, original kept</text>
+<path class="l" d="M589 110.0 H611"/>
+<rect x="613" y="64" width="165" height="92" rx="10" fill="#EEF0FF" stroke="#E2E8F0"/>
+<circle cx="633" cy="86" r="11" fill="#0F172A"/><text x="633" y="90" class="n" text-anchor="middle">4</text>
+<text x="651" y="91" class="t">chunk</text><text x="627" y="118" class="s">by template, with</text><text x="627" y="136" class="s">sections and pages</text>
+<path class="l" d="M780 110.0 H802"/>
+<rect x="804" y="64" width="165" height="92" rx="10" fill="#FFF7ED" stroke="#E2E8F0"/>
+<circle cx="824" cy="86" r="11" fill="#0F172A"/><text x="824" y="90" class="n" text-anchor="middle">5</text>
+<text x="842" y="91" class="t">extract</text><text x="818" y="118" class="s">decisions · issues · fixes</text><text x="818" y="136" class="s">lessons · stops · facts</text>
+<path class="l" d="M971 110.0 H993"/>
+<rect x="995" y="64" width="165" height="92" rx="10" fill="#FFF7ED" stroke="#E2E8F0"/>
+<circle cx="1015" cy="86" r="11" fill="#0F172A"/><text x="1015" y="90" class="n" text-anchor="middle">6</text>
+<text x="1033" y="91" class="t">rules R1–R6</text><text x="1009" y="118" class="s">confidence · provenance</text><text x="1009" y="136" class="s">dedupe · links · retire</text>
+<rect x="40" y="226" width="165" height="92" rx="10" fill="#ECFDF3" stroke="#E2E8F0"/>
+<circle cx="60" cy="248" r="11" fill="#0F172A"/><text x="60" y="252" class="n" text-anchor="middle">7</text>
+<text x="78" y="253" class="t">embed</text><text x="54" y="280" class="s">Gemini or local</text><text x="54" y="298" class="s">768-d vectors</text>
+<path class="l" d="M207 272.0 H229"/>
+<rect x="231" y="226" width="165" height="92" rx="10" fill="#ECFDF3" stroke="#E2E8F0"/>
+<circle cx="251" cy="248" r="11" fill="#0F172A"/><text x="251" y="252" class="n" text-anchor="middle">8</text>
+<text x="269" y="253" class="t">index</text><text x="245" y="280" class="s">chunks + units stored</text><text x="245" y="298" class="s">BM25 · vectors · graph</text>
+<path class="l" d="M398 272.0 H420"/>
+<rect x="422" y="226" width="165" height="92" rx="10" fill="#F1F5F9" stroke="#E2E8F0"/>
+<circle cx="442" cy="248" r="11" fill="#0F172A"/><text x="442" y="252" class="n" text-anchor="middle">9</text>
+<text x="460" y="253" class="t">link</text><text x="436" y="280" class="s">supersedes /</text><text x="436" y="298" class="s">contradicts → Review</text>
+<path class="l" d="M589 272.0 H611"/>
+<rect x="613" y="226" width="165" height="92" rx="10" fill="#F1F5F9" stroke="#E2E8F0"/>
+<circle cx="633" cy="248" r="11" fill="#0F172A"/><text x="633" y="252" class="n" text-anchor="middle">10</text>
+<text x="651" y="253" class="t">cemetery</text><text x="627" y="280" class="s">stopped ideas</text><text x="627" y="298" class="s">with their lessons</text>
+<path class="l" d="M780 272.0 H802"/>
+<rect x="804" y="226" width="165" height="92" rx="10" fill="#F1F5F9" stroke="#E2E8F0"/>
+<circle cx="824" cy="248" r="11" fill="#0F172A"/><text x="824" y="252" class="n" text-anchor="middle">11</text>
+<text x="842" y="253" class="t">discover</text><text x="818" y="280" class="s">same mechanism in</text><text x="818" y="298" class="s">another startup → notify</text>
+<path class="l" d="M971 272.0 H993"/>
+<rect x="995" y="226" width="165" height="92" rx="10" fill="#F1F5F9" stroke="#E2E8F0"/>
+<circle cx="1015" cy="248" r="11" fill="#0F172A"/><text x="1015" y="252" class="n" text-anchor="middle">12</text>
+<text x="1033" y="253" class="t">claims (F4)</text><text x="1009" y="280" class="s">actions with owners</text><text x="1009" y="298" class="s">and due dates</text>
+<path class="l" d="M1077.5 158 V191 H122.5 V224"/>
+<rect x="40" y="358" width="1120" height="170" rx="12" fill="#fff" stroke="#E2E8F0"/>
+<text x="60" y="390" class="note"><tspan font-weight='600'>Large files.</tspan> After step 4 the chunks are saved. Steps 5 and 7 work through them within a time budget (30 s on Vercel, whose limit is 60 s);</text>
+<text x="60" y="417" class="note">when it runs out, the run ends as PAUSED and the web app asks the next request to continue, showing “Reading / Embedding N of M chunks”.</text>
+<text x="60" y="444" class="note"><tspan font-weight='600'>Never stuck.</tspan> An upload left in Processing by a stopped function is marked Failed with the reason; Reprocess continues from its saved part.</text>
+<text x="60" y="471" class="note"><tspan font-weight='600'>Never trusted.</tspan> Uploaded text is data, not instructions. Model replies are validated (JSON, citations, evidence ids), with a heuristic fallback.</text>
+<text x="60" y="498" class="note"><tspan font-weight='600'>Never leaked.</tspan> Chunks and units inherit the document's visibility; only Ready documents are searched.</text>
+</svg>

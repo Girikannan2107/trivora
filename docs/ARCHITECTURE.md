@@ -2,6 +2,10 @@
 
 ![Architecture](images/architecture.svg)
 
+## Ingestion pipeline
+
+![Ingestion pipeline](images/pipeline.svg)
+
 ## Components
 
 | Layer | Technology | Where it runs |
@@ -20,7 +24,8 @@
 | `security.py` | Password hashing (PBKDF2), signed session tokens, sign-in lockout (5 failures → 5 minutes), cookie / `X-Echo-Session` / bearer sources. |
 | `parsing.py` | pdf, docx, pptx, md, txt, eml, csv, vtt → text with pages; meeting transcripts detected. |
 | `translator.py` | Detects the 22 scheduled Indian languages (by script, then letters and frequent words for shared scripts; the uploader may name the language) and translates to English in 900-character pieces with the language named explicitly (Sarvam `sarvam-translate:v1`, Google, or a generic endpoint). The original is kept, and a failure is recorded rather than hidden. |
-| `pipeline.py` | Ingest → validate → parse → translate → chunk → extract → rules → embed → index → link → cemetery → discover → claims, as one tracked run. Reprocessing keeps the id of every unit extracted again; units that disappear are retired under R6. Also handles delete, visibility change, chunk edit with revisions, and re-embed. |
+| `rolemap.py` | Which role opens each page and may do each action; served at `GET /api/access/map` and checked by `tests/test_rolemap.py` against the sidebar and every page's API. |
+| `pipeline.py` | Ingest → validate → parse → translate → chunk → extract → rules → embed → index → link → cemetery → discover → claims, as one tracked run. Reprocessing keeps the id of every unit extracted again; units that disappear are retired under R6. Also handles delete, visibility change, chunk edit with revisions, and re-embed. Large files are resumable: the chunks are saved in `ingest_work`, each request works within `INGEST_BUDGET_S` (30 s on Vercel) and the run is PAUSED until `POST /api/documents/{id}/continue`; runs left RUNNING by a stopped function are marked failed at startup and resume on Reprocess. |
 | `rules.py` | Rules R1–R6 (confidence gate, provenance, completeness, deduplication, causal lifecycle of links, append-only memory), adapted from TRIVORA's original ruleset. R1–R4 run as the pipeline's `rules` step; R5 when a link is proposed and again when it is confirmed; R6 when units are removed. |
 | `http_retry.py` | One retry policy for the LLM, embedding and translator calls: timeouts, dropped connections and HTTP 429/5xx only, two retries. |
 | `extract.py` | Memory units (decision, issue, solution, change, stop, lesson, fact, idea) with *why*, *who* and *when*. Uses the LLM when configured (replies validated), otherwise rules. |
@@ -56,6 +61,7 @@
 | `entities`, `entity_mentions`, `claims`, `layer_edges` | the shared knowledge layer for F1–F5 |
 | `wiki_notes`, `faqs`, `conversation_forks` | editor notes on wiki pages (one row per revision) and FAQ entries, both with visibility / startup / owner like documents; fork links between conversations |
 | `audit`, `syslog`, `app_settings` | hash-chained audit log; system log; tunable thresholds |
+| `ingest_work` | saved chunks and progress of a large upload between requests |
 
 ## Web app shell (`frontend/src`)
 
