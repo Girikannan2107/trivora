@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useLayoutEffe
 import {
   Activity, Archive, BarChart3, Bell, BookOpen, BookMarked, ChevronsLeft, ChevronsRight, ClipboardCheck, Cog, FileSearch,
   FlaskConical, HelpCircle, History, Inbox, ListChecks, PanelLeftClose, PanelLeftOpen, PenLine,
-  LayoutDashboard, LogOut, MessageSquareText, Radar, ScrollText, ShieldCheck, Users,
+  LayoutDashboard, LogOut, MessageSquareText, Network, Radar, ScrollText, ShieldCheck, Users,
 } from "lucide-react";
 import { api, setUnauthorizedHandler, type Role, type User } from "./api";
 import { clearAll, onSignedOutElsewhere, savedUser, saveUser } from "./store";
@@ -17,6 +17,7 @@ import { Library } from "./pages/Library";
 import { Discover } from "./pages/Discover";
 import { Cemetery } from "./pages/Cemetery";
 import { Timeline } from "./pages/Timeline";
+import { MemoryMap } from "./pages/MemoryMap";
 import { Review } from "./pages/Review";
 import { Profile } from "./pages/Profile";
 import { Wiki } from "./pages/Wiki";
@@ -50,6 +51,7 @@ export const ROUTES: Route[] = [
   { path: "/discover", key: "discover", icon: <Radar size={18} />, section: "explore", page: () => <Discover />, badge: "discoveries" },
   { path: "/cemetery", key: "cemetery", icon: <Archive size={18} />, section: "explore", page: () => <Cemetery /> },
   { path: "/timeline", key: "timeline", icon: <History size={18} />, section: "explore", page: () => <Timeline /> },
+  { path: "/map", key: "memorymap", icon: <Network size={18} />, section: "explore", page: () => <MemoryMap />, wide: true },
   { path: "/radar", key: "radar", icon: <PenLine size={18} />, section: "explore", page: () => <DraftRadar /> },
   { path: "/review", key: "review", icon: <Inbox size={18} />, section: "manage", roles: STAFF, page: () => <Review />, badge: "review" },
   { path: "/tasks", key: "tasks", icon: <ListChecks size={18} />, section: "manage", roles: STAFF, page: () => <Tasks /> },

@@ -10,11 +10,11 @@ export const KEYS = [
   "review", "tasks", "engines", "experiments", "evaluation", "users", "settings", "audit",
   "sec_workspace", "sec_explore", "sec_manage", "sec_admin", "signout", "search", "notifications", "markread",
   "nonotes", "roleonly", "language", "hidesidebar", "showsidebar", "signin", "username", "password", "loading",
-  "denied",
+  "denied", "memorymap",
 ] as const;
 export type Key = (typeof KEYS)[number];
 
-const EN = `Dashboard | Ask Echo | Knowledge Library | Wiki | FAQ | Forgotten Knowledge | Knowledge Cemetery | Decision Timeline | Project Replay | Draft Radar | Bus Factor | Review Inbox | Task Queue | Engines | Experiments | Evaluation | Users & Access | Settings | Audit Log | Workspace | Explore | Manage | Administration | Sign out | Ask Echo about any decision, problem or lesson… | Notifications | Mark all read | No notifications yet. | You see only what your role allows | Language | Hide sidebar | Show sidebar | Sign in | Username | Password | Loading… | Your role does not open this page.`;
+const EN = `Dashboard | Ask Echo | Knowledge Library | Wiki | FAQ | Forgotten Knowledge | Knowledge Cemetery | Decision Timeline | Project Replay | Draft Radar | Bus Factor | Review Inbox | Task Queue | Engines | Experiments | Evaluation | Users & Access | Settings | Audit Log | Workspace | Explore | Manage | Administration | Sign out | Ask Echo about any decision, problem or lesson… | Notifications | Mark all read | No notifications yet. | You see only what your role allows | Language | Hide sidebar | Show sidebar | Sign in | Username | Password | Loading… | Your role does not open this page. | Memory Map`;
 
 const T: Record<string, string> = {
   hi: `डैशबोर्ड | Echo से पूछें | ज्ञान पुस्तकालय | विकी | सामान्य प्रश्न | भूला हुआ ज्ञान | ज्ञान कब्रिस्तान | निर्णय समयरेखा | परियोजना रीप्ले | ड्राफ्ट रडार | बस फ़ैक्टर | समीक्षा इनबॉक्स | कार्य कतार | इंजन | प्रयोग | मूल्यांकन | उपयोगकर्ता और पहुँच | सेटिंग्स | ऑडिट लॉग | कार्यक्षेत्र | खोजें | प्रबंधन | प्रशासन | साइन आउट | किसी भी निर्णय, समस्या या सीख के बारे में Echo से पूछें… | सूचनाएँ | सभी को पढ़ा हुआ चिह्नित करें | अभी कोई सूचना नहीं। | आप केवल वही देखते हैं जिसकी आपकी भूमिका अनुमति देती है | भाषा | साइडबार छिपाएँ | साइडबार दिखाएँ | साइन इन करें | उपयोगकर्ता नाम | पासवर्ड | लोड हो रहा है… | आपकी भूमिका यह पेज नहीं खोल सकती।`,

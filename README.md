@@ -54,6 +54,7 @@ Echo reads those documents and turns them into a memory that people can question
 |---|---|---|---|
 | 🗣️ | **Ask Echo** | Answers with numbered citations, follow-up questions, "what did we believe on date X", and an honest *"not enough evidence"*. "Why did we…" questions add a decision autopsy (context, alternatives, outcome, verdict, lesson); "who knows…" and "how did … evolve" questions show who still holds the knowledge and a project's history | Ask Echo |
 | 🧠 | **Organisational memory** | Decisions, problems, fixes, changes and lessons with *why* and *who*. Proposes when a decision **supersedes** an older one and when two facts **contradict** | Decision Timeline, Review Inbox |
+| 🕸️ | **Memory Map** | Every record you can see as one interactive graph: startups as hubs, decisions, problems, fixes, lessons and facts around them, and the people, systems and policies they name linking startups together. Filter by kind, startup and date; switch to *Over time* for one lane per startup. A search maps Echo's own retrieval onto the graph (numbered rings, neighbours lit), and a click shows the why, who, source passage and links. Built in the SQL-scoped query, about 10–25 ms on the sample data | Memory Map |
 | 📡 | **Forgotten knowledge discovery** | When a new problem or idea arrives, Echo searches every startup's history for the same *mechanism*, not just the same words. Look-alikes are rejected with a reason | Forgotten Knowledge |
 | 🪦 | **Knowledge cemetery** | Stopped ideas, features and pilots: what was tried, why it stopped, what worked, reusable assets, *what changed since*, and whether it is viable now | Knowledge Cemetery |
 | ⚡ | **Draft Radar** | While you type a decision or issue, Echo recalls a past problem with the same mechanism and its fix, and warns when the draft reuses a superseded value or reverses a decision | Draft Radar |
@@ -78,6 +79,10 @@ Echo reads those documents and turns them into a memory that people can question
 | <img src="docs/images/discover.png" alt="Forgotten knowledge discovery" /> | <img src="docs/images/cemetery.png" alt="Knowledge cemetery" /> |
 | **Decision Timeline** | **Review Inbox** |
 | <img src="docs/images/timeline.png" alt="Decision timeline" /> | <img src="docs/images/review.png" alt="Review inbox" /> |
+| **Memory Map** | **Memory Map · search mapped onto the graph** |
+| <img src="docs/images/memory-map.png" alt="Memory map grouped by startup" /> | <img src="docs/images/memory-map-search.png" alt="Memory map with search results ringed and numbered" /> |
+| **Memory Map · a record's detail** | **Memory Map · over time** |
+| <img src="docs/images/memory-map-node.png" alt="Memory map with one record's detail open" /> | <img src="docs/images/memory-map-timeline.png" alt="Memory map with one lane per startup over time" /> |
 | **Knowledge Library** | **Claims and actions from a document** |
 | <img src="docs/images/library.png" alt="Knowledge library" /> | <img src="docs/images/f4-claims-report.png" alt="Claims and actions extracted from a document" /> |
 | **Draft Radar** | **Wiki** |

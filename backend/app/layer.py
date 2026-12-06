@@ -34,6 +34,14 @@ DATE_RX = r"(\d{1,2})\s+(" + "|".join(MONTHS) + r")\s+(20\d\d)"
 POLICY_ID = r"\b([A-Z]{2,5}-\d{1,4})\b"
 NAME = r"(?:Dr\. )?[A-Z][a-z]+(?: [A-Z][a-z]+| [A-Z]\.?){1,2}"
 SPEAKER = re.compile(r"^((?:Dr\. )?[A-Z][a-z]+(?: [A-Z][a-z]*\.?){0,2}):\s+(.*)$")
+# "Label: text" lines that are not a person speaking: e-mail headers and the field labels used in notes
+NOT_SPEAKER = {"decision", "decisions", "action", "actions", "note", "notes", "why", "who", "status", "lesson", "lessons",
+               "risk", "risks", "attendees", "participants", "present", "absent", "from", "to", "cc", "bcc", "subject",
+               "date", "sent", "founder", "founders", "mentor", "mentors", "owner", "owners", "team", "firmware",
+               "contact", "agenda", "summary", "outcome", "outcomes", "result", "results", "problem", "fix",
+               "root cause", "cause", "goal", "goals", "pilot", "update", "context", "background", "next",
+               "next steps", "follow up", "deadline", "due", "budget", "cost", "location", "venue", "time", "where",
+               "when", "what", "question", "answer", "q", "a", "reason", "alternatives", "impact", "scope", "plan"}
 MONEY = re.compile(r"(?:\bINR|\bRs\.?|₹)\s?(\d[\d,]*(?:\.\d+)?)\s*(lakh|crore)?", re.I)
 MEASURE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(%|percent|days?|hours?|minutes?|weeks?|stores|students|readings)\b", re.I)
 RULE_CUES = re.compile(r"\b(may|must|can|cannot|can't|only|needs?|limit|up to|at most|maximum|minimum|no more than|"
@@ -133,7 +141,7 @@ def _sentences(chunk_text: str) -> List[Tuple[str, str]]:
             continue  # quotes, headings and table rows (cells, not sentences; the extractor skips them too)
         speaker, body = "", line
         m = SPEAKER.match(line)
-        if m and m.group(1).lower() not in ("decision", "action", "note", "why", "who", "status", "lesson", "risk"):
+        if m and m.group(1).lower() not in NOT_SPEAKER:
             speaker, body = m.group(1), m.group(2)
         body = re.sub(r"\b(Dr|Mr|Ms|Mrs|Prof)\.\s", r"\1§ ", body)
         for s in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", body):
@@ -259,8 +267,7 @@ def extract_document(doc_id: str) -> Dict[str, Any]:
     for c in chunks:
         for line in c["text"].splitlines():
             m = SPEAKER.match(line.strip())
-            if m and m.group(1).lower() not in ("decision", "action", "note", "why", "who", "status", "lesson",
-                                               "risk", "attendees", "participants"):
+            if m and m.group(1).lower() not in NOT_SPEAKER:
                 speakers.append(m.group(1))
     participants: List[str] = []
     m = re.search(r"^(?:Attendees|Participants|Present):\s*(.+)$", full_text, re.M | re.I)
