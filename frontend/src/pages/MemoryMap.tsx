@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { BookMarked, Crosshair, GitBranch, History, Maximize2, MessageSquareText, Minus, Network, Plus, Search, X } from "lucide-react";
 import { api } from "../api";
+import { BarChart, RadarChart, CHART, type Series } from "../charts";
 import { useNav } from "../App";
 import { Card, Chip, cx, ErrorBox, fmtDate, KIND, KindChip, Loading, PageHead, StatusChip, useAsync } from "../ui";
 
@@ -148,7 +149,49 @@ export function MemoryMap() {
     return { pos: clusterLayout(data.nodes, data.edges), lanes: [], ticks: [] };
   }, [shapeKey]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setDragged({}); setView({ x: 0, y: 0, k: 1 }); }, [shapeKey]);
-  const pos = (id: string): P | undefined => dragged[id] || placed?.pos[id];
+
+  // nodes glide to their new place when the layout or the filters change; new nodes grow out of their startup
+  const [anim, setAnim] = useState<Record<string, P>>({});
+  const animRef = useRef<Record<string, P>>({});
+  useEffect(() => {
+    if (!placed || !data) return;
+    const to = placed.pos, from = animRef.current, byId = Object.fromEntries(data.nodes.map((n) => [n.id, n]));
+    const origin = (id: string): P => from[id] || to[`startup:${byId[id]?.startup || "hub"}`] || to[id];
+    const start = performance.now(), ms = Object.keys(from).length ? 650 : 500;
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / ms), e = 1 - (1 - k) ** 3, cur: Record<string, P> = {};
+      for (const id in to) { const a = origin(id), b = to[id]; cur[id] = { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e }; }
+      animRef.current = cur; setAnim(cur);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [placed]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const pos = (id: string): P | undefined => dragged[id] || anim[id] || placed?.pos[id];
+  const target = (id: string): P | undefined => dragged[id] || placed?.pos[id];
+
+  // the camera eases to where it is sent (fit, centre on a node, frame the search results)
+  const viewRef = useRef(view); viewRef.current = view;
+  const glideRaf = useRef(0);
+  const glide = (to: { x: number; y: number; k: number }) => {
+    const a = viewRef.current, start = performance.now();
+    cancelAnimationFrame(glideRaf.current);
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / 520), e = 1 - (1 - k) ** 3;
+      setView({ x: a.x + (to.x - a.x) * e, y: a.y + (to.y - a.y) * e, k: a.k + (to.k - a.k) * e });
+      if (k < 1) glideRaf.current = requestAnimationFrame(step);
+    };
+    glideRaf.current = requestAnimationFrame(step);
+  };
+  const frame = (ids: string[]) => {
+    const ps = ids.map(target).filter(Boolean) as P[];
+    if (!ps.length) return;
+    const x0 = Math.min(...ps.map((p) => p.x)) - 90, x1 = Math.max(...ps.map((p) => p.x)) + 90;
+    const y0 = Math.min(...ps.map((p) => p.y)) - 70, y1 = Math.max(...ps.map((p) => p.y)) + 70;
+    const k = Math.max(0.8, Math.min(1.7, W / (x1 - x0), H / (y1 - y0)));
+    glide({ k, x: W / 2 - ((x0 + x1) / 2) * k, y: H / 2 - ((y0 + y1) / 2) * k });
+  };
 
   const matchRank = useMemo(() => Object.fromEntries((data?.matches || []).map((m, i) => [m.id, i + 1])), [data]);
   const focus = sel || hover;
@@ -181,10 +224,21 @@ export function MemoryMap() {
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
   });
-  const centreOn = (id: string) => { const p = pos(id); if (p) setView((v) => ({ ...v, x: W / 2 - p.x * v.k, y: H / 2 - p.y * v.k })); };
+  const centreOn = (id: string) => { const p = target(id), k = Math.max(viewRef.current.k, 1.3); if (p) glide({ k, x: W / 2 - p.x * k, y: H / 2 - p.y * k }); };
+  // a new search frames its results; clearing it shows the whole map again
+  const matchKey = (data?.matches || []).map((m) => m.id).join();
+  useEffect(() => {
+    if (!placed) return;
+    if (q && data?.matches.length) {  // frame the best match's neighbourhood: its startup's other matches
+      const home = (id: string) => { const n = data.nodes.find((x) => x.id === id); return n?.type === "memory" ? (n.startup || "hub") : id; };
+      const h = home(data.matches[0].id);
+      frame(data.matches.slice(0, 8).map((m) => m.id).filter((id) => home(id) === h).concat(h === "hub" ? [] : [`startup:${h}`]));
+    }
+    else if (!q) glide({ x: 0, y: 0, k: 1 });
+  }, [q, matchKey, placed]);  // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (id: string) => { setSel(id); centreOn(id); };
 
-  const label = (n: N) => n.type !== "memory" || view.k >= 1.7 || focus === n.id || matchRank[n.id] || (lit?.has(n.id) && view.k >= 1.2);
+  const label = (n: N) => n.type !== "memory" || view.k >= 2.4 || focus === n.id || (matchRank[n.id] && (matchRank[n.id] <= 3 || view.k >= 1.8)) || (!q && lit?.has(n.id) && view.k >= 1.2);
 
   return (
     <>
@@ -228,9 +282,9 @@ export function MemoryMap() {
             <>
               <div className="absolute top-2 left-3 text-[12px] text-faint z-10">{data.nodes.length} nodes · {data.edges.length} links · {data.ms} ms{g.loading && " · updating…"}</div>
               <div className="absolute top-2 right-2 z-10 flex flex-col gap-1">
-                <button className="btn btn-sm bg-white" title="Zoom in" onClick={() => zoom(1.25)}><Plus size={14} /></button>
-                <button className="btn btn-sm bg-white" title="Zoom out" onClick={() => zoom(0.8)}><Minus size={14} /></button>
-                <button className="btn btn-sm bg-white" title="Fit" onClick={() => setView({ x: 0, y: 0, k: 1 })}><Maximize2 size={14} /></button>
+                <button className="btn btn-sm bg-white" title="Zoom in" onClick={() => glide({ k: Math.min(4, view.k * 1.3), x: W / 2 - ((W / 2 - view.x) * Math.min(4, view.k * 1.3)) / view.k, y: H / 2 - ((H / 2 - view.y) * Math.min(4, view.k * 1.3)) / view.k })}><Plus size={14} /></button>
+                <button className="btn btn-sm bg-white" title="Zoom out" onClick={() => glide({ k: Math.max(0.4, view.k / 1.3), x: W / 2 - ((W / 2 - view.x) * Math.max(0.4, view.k / 1.3)) / view.k, y: H / 2 - ((H / 2 - view.y) * Math.max(0.4, view.k / 1.3)) / view.k })}><Minus size={14} /></button>
+                <button className="btn btn-sm bg-white" title="Fit" onClick={() => glide({ x: 0, y: 0, k: 1 })}><Maximize2 size={14} /></button>
                 {sel && <button className="btn btn-sm bg-white" title="Centre on selection" onClick={() => centreOn(sel)}><Crosshair size={14} /></button>}
               </div>
               <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="w-full block select-none bg-[#FCFCFB]" style={{ height: "min(68vh, 760px)", cursor: pan.current ? "grabbing" : "grab" }}
@@ -255,7 +309,10 @@ export function MemoryMap() {
                     const r = REL[e.relation] || { label: e.relation, color: "#CBD5E1" };
                     const on = !lit || (lit.has(e.source) && lit.has(e.target));
                     const curve = layout === "timeline" ? `M${a.x},${a.y} Q${(a.x + b.x) / 2},${Math.min(a.y, b.y) - 30} ${b.x},${b.y}` : `M${a.x},${a.y} L${b.x},${b.y}`;
-                    return <path key={i} d={curve} fill="none" stroke={r.color} strokeWidth={e.relation === "in" ? 1 : 1.6} strokeDasharray={r.dash} opacity={on ? 1 : 0.08}>
+                    const flow = !!lit && on && e.relation !== "in";
+                    return <path key={i} d={curve} fill="none" stroke={r.color} strokeWidth={e.relation === "in" ? 1 : flow ? 2.4 : 1.6}
+                      strokeDasharray={r.dash || (flow ? "6 4" : undefined)} className={flow ? "mm-flow" : undefined} opacity={on ? 1 : 0.08}
+                      style={{ transition: "opacity .35s, stroke-width .35s" }}>
                       <title>{r.label}{e.reasoning ? `: ${e.reasoning}` : ""}</title></path>;
                   })}
                   {data.nodes.map((n) => {
@@ -263,11 +320,13 @@ export function MemoryMap() {
                     if (!p) return null;
                     const r = radius(n), on = !lit || lit.has(n.id), rank = matchRank[n.id];
                     return (
-                      <g key={n.id} transform={`translate(${p.x},${p.y})`} opacity={on ? 1 : 0.13} style={{ cursor: "pointer" }}
+                      <g key={n.id} transform={`translate(${p.x},${p.y})`} opacity={on ? 1 : 0.13} style={{ cursor: "pointer", transition: "opacity .35s" }}
                         onPointerDown={(e) => { e.stopPropagation(); drag.current = n.id; }}
                         onClick={(e) => { e.stopPropagation(); setSel(n.id); }}
                         onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)}>
+                        {rank && <circle r={r + 5} fill="none" stroke="#CD881A" strokeWidth={2} className="mm-pulse" />}
                         {(rank || sel === n.id) && <circle r={r + 5} fill="none" stroke={sel === n.id ? "#1E3A5F" : "#CD881A"} strokeWidth={2.5} />}
+                        {hover === n.id && <circle r={r + 9} fill={color(n)} opacity={0.12} />}
                         {n.type === "entity"
                           ? <rect x={-r} y={-r} width={2 * r} height={2 * r} rx={3} fill="#fff" stroke={color(n)} strokeWidth={2.2} />
                           : <circle r={r} fill={color(n)} stroke="#fff" strokeWidth={n.type === "startup" ? 3 : 1.5} opacity={n.status === "superseded" ? 0.45 : 1} />}
@@ -322,7 +381,74 @@ export function MemoryMap() {
           )}
         </Card>
       </div>
+      {data && <Profile data={data} q={q} kinds={kinds} startup={startup} focus={focus}
+        onKind={toggleKind} onStartup={(s) => setStartup((cur) => (cur === s ? "" : s))} onPick={pick} sel={sel} />}
     </>
+  );
+}
+
+/** Charts of the same view the map shows, so every number on them is a set of dots on the map. */
+function Profile({ data, q, kinds, startup, focus, sel, onKind, onStartup, onPick }: {
+  data: Graph; q: string; kinds: string[]; startup: string; focus: string | null; sel: string | null;
+  onKind: (k: string) => void; onStartup: (s: string) => void; onPick: (id: string) => void;
+}) {
+  const byId = useMemo(() => Object.fromEntries(data.nodes.map((n) => [n.id, n])), [data]);
+  const mems = data.nodes.filter((n) => n.type === "memory");
+  const matched = new Set(data.matches.map((m) => m.id));
+  const count = (ns: N[]) => MEMORY_KINDS.map((k) => ns.filter((n) => n.kind === k).length);
+  // the startup in focus: the filter, else the startup of the node under the pointer or selected
+  const f = focus ? byId[focus] : undefined;
+  const fStartup = startup ? (startup === "hub" ? "Hub-wide" : startup)
+    : f?.type === "startup" ? f.label : f?.type === "memory" ? (f.startup || "Hub-wide") : "";
+  const inStartup = (n: N) => (n.startup || "Hub-wide") === fStartup;
+  const series: Series[] = [{ name: "All in view", color: CHART.grey, values: count(mems), fill: 0.16 }];
+  if (fStartup && !startup) series.push({ name: fStartup, color: CHART.navy, values: count(mems.filter(inStartup)), fill: 0.22 });
+  if (q) series.push({ name: "Search matches", color: CHART.red, values: count(mems.filter((n) => matched.has(n.id))), fill: 0.1, dash: "5 3" });
+
+  const starts = data.nodes.filter((n) => n.type === "startup").map((s) => {
+    const name = s.label, own = mems.filter((n) => (n.startup || "Hub-wide") === name);
+    return { key: name === "Hub-wide" ? "hub" : name, label: name, value: own.length,
+      overlay: q ? own.filter((n) => matched.has(n.id)).length : 0,
+      hint: `${own.filter((n) => n.kind === "decision").length} decisions · ${own.filter((n) => n.kind === "lesson").length} lessons` };
+  }).sort((a, b) => b.value - a.value);
+
+  const degree: Record<string, number> = {}, reach: Record<string, Set<string>> = {};
+  for (const e of data.edges) for (const [a, b] of [[e.source, e.target], [e.target, e.source]]) {
+    if (byId[a]?.type !== "entity") continue;
+    degree[a] = (degree[a] || 0) + 1;
+    const o = byId[b];
+    (reach[a] ||= new Set()).add(o?.type === "memory" ? (o.startup || "Hub-wide") : o?.type === "startup" ? o.label : "");
+  }
+  const ents = data.nodes.filter((n) => n.type === "entity").map((n) => ({
+    key: n.id, label: n.label, value: degree[n.id] || 0, color: ENTITY_COLOR[n.kind || ""] || "#64748B",
+    hint: `${n.kind} · across ${[...(reach[n.id] || [])].filter(Boolean).length} startup(s)` }))
+    .sort((a, b) => b.value - a.value).slice(0, 8);
+
+  const rels: Record<string, number> = {};
+  for (const e of data.edges) if (e.relation !== "in") rels[e.relation] = (rels[e.relation] || 0) + 1;
+  const links = Object.entries(rels).map(([k, v]) => ({ key: k, label: REL[k]?.label || k, value: v, color: REL[k]?.color === "#CBD5E1" ? "#94A3B8" : REL[k]?.color }))
+    .sort((a, b) => b.value - a.value);
+
+  return (
+    <div className="grid gap-3 mt-3 items-start" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+      <Card title="Memory profile" bodyClass="p-3">
+        <div className="text-[11.5px] text-faint mb-1">Share of each kind of record in this view{fStartup && !startup ? `, with ${fStartup}` : ""}{q ? " and the search matches" : ""}. Click a kind to filter the map.</div>
+        <RadarChart axes={MEMORY_KINDS.map((k) => ({ key: k, label: KIND[k]?.[1] || k }))} series={series} onAxis={onKind} share
+          dimmed={kinds.length ? MEMORY_KINDS.filter((k) => !kinds.includes(k)) : []} />
+      </Card>
+      <Card title="Records by startup" bodyClass="p-3">
+        <div className="text-[11.5px] text-faint mb-1">{q ? "Amber: search matches. " : ""}Click a startup to show only it.</div>
+        <BarChart items={starts} onBar={onStartup} active={startup || undefined} unit=" records" overlayName="matched" />
+      </Card>
+      <Card title="Most connected people & systems" bodyClass="p-3">
+        <div className="text-[11.5px] text-faint mb-1">Links to records in this view. Click one to open it on the map.</div>
+        <BarChart items={ents} onBar={onPick} active={sel && byId[sel]?.type === "entity" ? sel : undefined} unit=" links" />
+      </Card>
+      <Card title="Links Echo keeps" bodyClass="p-3">
+        <div className="text-[11.5px] text-faint mb-1">Every line on the map other than "belongs to", by type.</div>
+        <BarChart items={links} unit=" links" />
+      </Card>
+    </div>
   );
 }
 

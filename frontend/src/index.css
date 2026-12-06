@@ -39,3 +39,11 @@
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: #D1D5DB; border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* Memory Map motion (off for people who ask for reduced motion) */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes mm-flow { to { stroke-dashoffset: -20; } }
+  .mm-flow { animation: mm-flow 0.9s linear infinite; }
+  @keyframes mm-pulse { 0% { transform: scale(1); opacity: 0.9; } 70% { transform: scale(1.7); opacity: 0; } 100% { opacity: 0; } }
+  .mm-pulse { animation: mm-pulse 1.8s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+}

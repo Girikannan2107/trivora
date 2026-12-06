@@ -13,7 +13,7 @@ Every decision and why it was made · forgotten fixes from other startups · a c
   <img alt="React 18" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" />
   <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-Supabase%20%7C%20Neon-4169E1?logo=postgresql&logoColor=white" />
   <img alt="Vercel" src="https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel&logoColor=white" />
-  <img alt="Tests: 150 passing" src="https://img.shields.io/badge/tests-150%20passing-16A34A" />
+  <img alt="Tests: 158 passing" src="https://img.shields.io/badge/tests-158%20passing-16A34A" />
   <img alt="Leak test: 0 leaks" src="https://img.shields.io/badge/leak%20test-0%20leaks-16A34A" />
 </p>
 
@@ -23,10 +23,28 @@ Every decision and why it was made · forgotten fixes from other startups · a c
 
 > All documents, startups and people in this repository are **SAMPLE DATA** invented for the demo.
 
+## Highlights
+
+| | |
+|---|---|
+| **RAG with citations** | Ask in plain language; answers cite numbered source passages, follow-ups keep context, and thin evidence gets an honest *"not enough evidence"* |
+| **HippoRAG-style graph retrieval** | BM25 + vectors + a phrase graph walked with Personalized PageRank, fused with RRF |
+| **Graphical memory** | The **Memory Map**: an animated graph of every record you may see, with a spider chart and bar charts that filter it |
+| **Reasoning** | Decision autopsies (context, alternatives, outcome, lesson), supersede and contradiction proposals, cause and dependency links |
+| **Knowledge Cemetery** | Stopped ideas with why they stopped, what worked and what changed since |
+| **Forgotten knowledge** | A new problem surfaces another startup's fix for the same mechanism, before anyone asks |
+| **Any format in** | PDF, Word, PowerPoint, Markdown, text, transcripts, email, CSV, pasted text; 22 Indian languages |
+| **Privileged login** | Four roles; visibility filtered in the SQL query before any search or model call; 0 leaks measured |
+| **Fallback when the LLM is off** | Gemma when configured, validated and spend-capped; every feature also runs on built-in heuristics with no keys |
+| **MLflow** | Every pipeline, answer and evaluation is a tracked run, mirrored to MLflow when configured |
+
+One-page project summary mapped to the TRIVORA 2026 brief: [docs/ECHO_SUMMARY.md](docs/ECHO_SUMMARY.md).
+
 ---
 
 ## Contents
 
+- [Highlights](#highlights)
 - [Why Echo](#why-echo)
 - [Features](#features)
 - [Screens](#screens)
@@ -39,6 +57,7 @@ Every decision and why it was made · forgotten fixes from other startups · a c
 - [Deploy on Vercel](#deploy-on-vercel)
 - [Configuration](#configuration)
 - [Evaluation](#evaluation)
+  - [Multi-hop benchmark](#multi-hop-benchmark)
 - [Repository map](#repository-map)
 - [Credits and disclosures](#credits-and-disclosures)
 
@@ -54,7 +73,7 @@ Echo reads those documents and turns them into a memory that people can question
 |---|---|---|---|
 | 🗣️ | **Ask Echo** | Answers with numbered citations, follow-up questions, "what did we believe on date X", and an honest *"not enough evidence"*. "Why did we…" questions add a decision autopsy (context, alternatives, outcome, verdict, lesson); "who knows…" and "how did … evolve" questions show who still holds the knowledge and a project's history | Ask Echo |
 | 🧠 | **Organisational memory** | Decisions, problems, fixes, changes and lessons with *why* and *who*. Proposes when a decision **supersedes** an older one and when two facts **contradict** | Decision Timeline, Review Inbox |
-| 🕸️ | **Memory Map** | Every record you can see as one interactive graph: startups as hubs, decisions, problems, fixes, lessons and facts around them, and the people, systems and policies they name linking startups together. Filter by kind, startup and date; switch to *Over time* for one lane per startup. A search maps Echo's own retrieval onto the graph (numbered rings, neighbours lit), and a click shows the why, who, source passage and links. Built in the SQL-scoped query, about 10–25 ms on the sample data | Memory Map |
+| 🕸️ | **Memory Map** | Every record you can see as one interactive graph: startups as hubs, decisions, problems, fixes, lessons and facts around them, and the people, systems and policies they name linking startups together. Filter by kind, startup and date; switch to *Over time* for one lane per startup. Nodes glide between views and the camera frames each search. Below the map, a spider chart of record kinds and bar charts of startups, people and link types are drawn from the same view, and clicking them filters the map. A search maps Echo's own retrieval onto the graph (numbered rings, neighbours lit), and a click shows the why, who, source passage and links. Built in the SQL-scoped query, about 10–25 ms on the sample data | Memory Map |
 | 📡 | **Forgotten knowledge discovery** | When a new problem or idea arrives, Echo searches every startup's history for the same *mechanism*, not just the same words. Look-alikes are rejected with a reason | Forgotten Knowledge |
 | 🪦 | **Knowledge cemetery** | Stopped ideas, features and pilots: what was tried, why it stopped, what worked, reusable assets, *what changed since*, and whether it is viable now | Knowledge Cemetery |
 | ⚡ | **Draft Radar** | While you type a decision or issue, Echo recalls a past problem with the same mechanism and its fix, and warns when the draft reuses a superseded value or reverses a decision | Draft Radar |
@@ -81,6 +100,8 @@ Echo reads those documents and turns them into a memory that people can question
 | <img src="docs/images/timeline.png" alt="Decision timeline" /> | <img src="docs/images/review.png" alt="Review inbox" /> |
 | **Memory Map** | **Memory Map · search mapped onto the graph** |
 | <img src="docs/images/memory-map.png" alt="Memory map grouped by startup" /> | <img src="docs/images/memory-map-search.png" alt="Memory map with search results ringed and numbered" /> |
+| **Memory Map · charts of the same view** | **Memory Map · charts for a search** |
+| <img src="docs/images/memory-map-charts.png" alt="Spider chart and bar charts under the memory map" /> | <img src="docs/images/memory-map-search-charts.png" alt="Charts comparing search matches with everything in view" /> |
 | **Memory Map · a record's detail** | **Memory Map · over time** |
 | <img src="docs/images/memory-map-node.png" alt="Memory map with one record's detail open" /> | <img src="docs/images/memory-map-timeline.png" alt="Memory map with one lane per startup over time" /> |
 | **Knowledge Library** | **Claims and actions from a document** |
@@ -162,7 +183,7 @@ The map lives in [`backend/app/rolemap.py`](backend/app/rolemap.py) and is serve
 | **Models (optional)** | Gemma (OpenAI-compatible chat), Gemini embeddings, Sarvam translation | Better extraction and answers; every reply validated, with a fallback |
 | **Run tracking** | `runs` table, optional MLflow REST mirror (DagsHub, Databricks, self-hosted) | Every pipeline, answer and evaluation is measurable |
 | **Hosting** | Vercel: CDN for the web app, one Python function for the API | One domain, no servers to run |
-| **Testing** | pytest (150 tests), Playwright crawl of every tab for every role, `make eval` | Behaviour, permissions and quality are all checked |
+| **Testing** | pytest (158 tests), Playwright crawl of every tab for every role, `make eval` | Behaviour, permissions and quality are all checked |
 | **Containers** | Docker and docker-compose with Postgres | Everything locally in one command |
 
 ## Getting started
@@ -224,7 +245,8 @@ The demo accounts are protected: an admin cannot disable them, change their role
 2. Open **Forgotten Knowledge** and check a new problem, for example *"Our soil sensor gateway modem stops reporting overnight and reconnects only in daylight; the solar battery runs low before dawn."* Echo finds VitalLink's fix for the same mechanism, and lists the look-alikes it rejected.
 3. Open **Knowledge Cemetery** and pick a stopped idea: why it stopped, what worked, and what has changed since.
 4. Sign out and sign in as `founder`: the Dashboard and Library show 22 documents instead of the manager's 29, because other startups' shared and private documents are filtered out in the database query.
-5. Sign in as `admin` and open **Users & Access** to see the role map, or **Evaluation** to run the leak test.
+5. Open **Memory Map** and search *"Why did VitalLink have night-time data gaps?"*: the camera frames the matches, and the spider chart compares them with everything you can see. Click a startup bar to show only that startup.
+6. Sign in as `admin` and open **Users & Access** to see the role map, or **Evaluation** to run the leak test.
 
 ### Run with Docker
 
@@ -307,9 +329,21 @@ Run with `make eval` on a fresh SAMPLE database with no model keys. The full rep
 | Forgotten-knowledge cases fully right (including look-alikes to reject) | 10 / 10 | n/a |
 | Supersede · contradiction · cemetery reason | 1/1 · 1/1 · 3/3 | n/a |
 | **Leak test**: every user × every document × every feature | **0 leaks in 774 checks** | n/a |
-| Leak test for claims, entities, radar, autopsy and history views | **0 leaks in 204 checks** | n/a |
+| Leak test for claims, entities, radar, autopsy, history and Memory Map views | **0 leaks in 333 checks** | n/a |
 
 These are honest numbers on a small, hand-built set, not a benchmark. The baseline does better on the evidence decision. Some generic fixes were made after the held-out results were seen, so treat the held-out split as optimistic. The one known miss (`h05`) is a founder asking about mentor-council notes they may not read: Echo answers from the programme handbook instead of saying it lacks evidence. No data leaked, but the answer is still wrong.
+
+### Multi-hop benchmark
+
+[`scripts/bench_multihop.py`](scripts/bench_multihop.py) runs Echo's unchanged `retrieval.search`, with no model keys, on the three multi-hop sets HippoRAG 2 reports on. Each set has 1,000 questions over the corpora the HippoRAG authors publish, and the metric is passage recall (gold passages chosen as in HippoRAG's `main.py`). Results: [docs/BENCHMARK_MULTIHOP.json](docs/BENCHMARK_MULTIHOP.json).
+
+| Recall@2 / Recall@5 | MuSiQue | 2WikiMultiHopQA | HotpotQA |
+|---|---|---|---|
+| Echo hybrid (default) | 21.4 / 30.5 | 44.9 / 56.0 | 46.8 / 62.6 |
+| BM25 baseline | **34.2 / 45.0** | **55.2 / 66.1** | **57.2 / 74.0** |
+| Echo vector only (local hashing vectors) | 6.8 / 8.8 | 22.1 / 29.2 | 28.7 / 37.4 |
+
+**Known miss: plain BM25 beats Echo's default on all three sets.** Without keys the phrase graph comes from rules and the vectors are lexical hashes, so the extra signals add noise on long multi-hop questions. Echo's default also takes 0.9–1.6 s per question here, against under a millisecond for BM25. HippoRAG 2's published gains need an LLM extractor and neural embeddings, which this run did not use. These numbers are not a claim against HippoRAG 2's results.
 
 ## Repository map
 
@@ -321,13 +355,14 @@ backend/app/         FastAPI app
   pipeline.py        resumable ingestion: validate → … → claims, one tracked run
   rules.py           rules R1–R6
   retrieval.py       BM25 + vectors + phrase graph (PPR) + RRF
+  memorymap.py       the Memory Map graph, filters and search, built from the SQL-scoped reads
   ask.py memory.py discovery.py cemetery.py review.py hub.py features.py
   db.py config.py    tables, connection pool, settings
   governance.py      audit log and settings (tracking.py: runs, evaluate.py: evaluation)
   seed.py            SAMPLE data and demo accounts
 backend/tests/       pytest: API, permissions, role map, large uploads, resilience, LLM paths
-frontend/src/        React app: App.tsx (routes = sidebar), pages/, api.ts, store.ts, i18n.ts
-scripts/             e2e_crawl.mjs (every tab for every role), SAMPLE report PDFs
+frontend/src/        React app: App.tsx (routes = sidebar), pages/, api.ts, store.ts, i18n.ts, charts.tsx
+scripts/             e2e_crawl.mjs (every tab for every role), bench_multihop.py, SAMPLE report PDFs
 data/sample/         SAMPLE dataset: documents, startups, users, expected results
 eval/                evaluation questions and discovery cases
 docs/                architecture, evaluation report, images and diagrams
