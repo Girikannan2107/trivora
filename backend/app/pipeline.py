@@ -343,3 +343,36 @@ def reembed_all(user: str = "system") -> Dict[str, int]:
         run.log_metric("chunks", len(rows))
     retrieval.invalidate()
     return {"chunks": len(rows)}
+
+
+STALLED_MESSAGE = ("Processing stopped before it finished (the server's time limit was reached or it restarted). "
+                   "Reprocess the document; if that is refused, delete it and upload the file again, or a smaller part of it.")
+
+
+def close_stalled(older_than_s: Optional[float] = None) -> int:
+    """Mark uploads that stopped mid-processing as Failed, so they show the reason and can be retried.
+
+    Ingestion runs inside the request. On Vercel a function is stopped after its time limit (60 s), and the
+    document would otherwise stay "Processing" for ever with its run "RUNNING". SAMPLE documents are left
+    alone: loading the SAMPLE data resumes them itself."""
+    from datetime import timedelta
+
+    if older_than_s is None:
+        older_than_s = 300 if get_settings().on_vercel else 1800
+    cutoff = db.iso(db.utc_now() - timedelta(seconds=older_than_s))
+    d = db.documents.c
+    stalled = db.rows(db.select(d.id, d.title, d.run_id).where(
+        d.stage.in_(("Queued", "Processing")), d.created_at < cutoff, db.or_(d.sample.is_(False), d.sample.is_(None))))
+    n = 0
+    for doc in stalled:
+        if doc["run_id"]:
+            run = db.one(db.select(db.runs.c.started_at, db.runs.c.status).where(db.runs.c.id == doc["run_id"]))
+            if run and run["status"] == "RUNNING" and (run["started_at"] or "") >= cutoff:
+                continue  # its latest run (e.g. a reprocess) started recently and may still be working
+            db.execute(db.update(db.runs).where(db.runs.c.id == doc["run_id"], db.runs.c.status == "RUNNING")
+                       .values(status="FAILED", ended_at=db.iso()))
+        db.execute(db.update(db.documents).where(d.id == doc["id"], d.stage.in_(("Queued", "Processing")))
+                   .values(stage="Failed", error=STALLED_MESSAGE))
+        log("WARN", "pipeline", f"Marked stalled upload “{doc['title']}” as failed")
+        n += 1
+    return n

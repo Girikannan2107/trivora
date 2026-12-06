@@ -25,12 +25,12 @@ export function UsersPage() {
         <Card>
           <table className="w-full text-[13px]"><thead><tr><th className="th">User</th><th className="th">Role</th><th className="th">Startups</th><th className="th">Last sign-in</th><th className="th">Status</th></tr></thead>
             <tbody>{data.users.map((u: any) => (
-              <tr key={u.id}><td className="td"><div className="font-medium">{u.full_name}</div><div className="mono text-[12px] text-faint">{u.username}</div></td>
-                <td className="td"><select className="inp h-8" value={u.role} onChange={(e) => patch(u.id, { role: e.target.value, startups: e.target.value === "founder" ? u.startups.slice(0, 1) : u.startups }, `Role changed for ${u.username}.`)}>
+              <tr key={u.id}><td className="td"><div className="font-medium">{u.full_name}</div><div className="mono text-[12px] text-faint">{u.username}{u.demo && <Chip className="ml-2">Demo</Chip>}</div></td>
+                <td className="td"><select className="inp h-8" value={u.role} disabled={u.demo} title={u.demo ? "Demo accounts keep their role" : undefined} onChange={(e) => patch(u.id, { role: e.target.value, startups: e.target.value === "founder" ? u.startups.slice(0, 1) : u.startups }, `Role changed for ${u.username}.`)}>
                   {Object.entries(data.roles).map(([k, l]: any) => <option key={k} value={k}>{l}</option>)}</select></td>
                 <td className="td">{u.startups.map((s: string) => <Chip key={s} className="mr-1">{s}</Chip>)}</td>
                 <td className="td whitespace-nowrap">{fmtDate(u.last_login, true)}</td>
-                <td className="td"><button className="btn btn-sm" onClick={() => patch(u.id, { active: !u.active }, `${u.username} ${u.active ? "disabled" : "enabled"}.`)}>{u.active ? "Active · disable" : "Disabled · enable"}</button></td></tr>
+                <td className="td"><button className="btn btn-sm" disabled={u.demo && u.active} title={u.demo ? "Demo accounts listed on the sign-in page stay active" : undefined} onClick={() => patch(u.id, { active: !u.active }, `${u.username} ${u.active ? "disabled" : "enabled"}.`)}>{u.demo && u.active ? "Active · demo" : u.active ? "Active · disable" : "Disabled · enable"}</button></td></tr>
             ))}</tbody></table>
         </Card>
         <Card title="Add a user"><div className="p-4 space-y-2">

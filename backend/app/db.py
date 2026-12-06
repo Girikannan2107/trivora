@@ -573,7 +573,48 @@ def _engine_kwargs(url: str) -> Dict[str, Any]:
         # by the query itself and retried once on a fresh connection (see _run).
         kwargs["pool_pre_ping"] = False
         kwargs["pool_recycle"] = 300
+        s = get_settings()
+        kwargs["connect_args"]["connect_timeout"] = max(1, s.DB_CONNECT_TIMEOUT)
+        if s.on_vercel:
+            # Each function instance keeps its own pool, and frozen instances keep their connections.
+            # Many instances x SQLAlchemy's default 15 connections exhausts a Supabase pooler, after which
+            # every request fails with OperationalError. Keep each instance's share small.
+            kwargs["pool_size"] = max(1, s.DB_POOL_SIZE)
+            kwargs["max_overflow"] = max(0, s.DB_MAX_OVERFLOW)
+            kwargs["pool_timeout"] = 15
     return kwargs
+
+
+# What a failed connection most likely means, matched on the driver's message. Only these fixed texts are
+# shown to users, never the driver's message itself (it can contain the host and user name).
+_CONNECT_HINTS = (
+    (("max client", "maxclients", "too many connections", "remaining connection slots", "too many clients"),
+     "the database refused new connections because its connection limit is used up. In Supabase, copy the "
+     "Transaction pooler URI (port 6543) into DATABASE_URL instead of the Session pooler (port 5432), then redeploy"),
+    (("password authentication failed", "tenant or user not found", "authentication failed", "no password supplied"),
+     "the database rejected the user name or password in DATABASE_URL"),
+    (("could not translate host name", "name or service not known", "nodename nor servname", "no such host",
+      "temporary failure in name resolution"),
+     "the database host name in DATABASE_URL cannot be found"),
+    (("timeout expired", "timed out", "timeout"),
+     "the database did not answer in time (the project may be paused, or the host or port is wrong)"),
+    (("connection refused",),
+     "the database host refused the connection (wrong port, or the database is not running)"),
+    (("does not exist",),
+     "the database named in DATABASE_URL does not exist"),
+    (("ssl",),
+     "the secure (SSL) connection to the database failed"),
+)
+
+
+def connection_hint(exc: BaseException) -> Optional[str]:
+    """A safe, specific reason for a failed database connection, or None when it is not recognised."""
+    text = " ".join(str(a) for a in getattr(exc, "args", ()) or ()) + " " + str(getattr(exc, "orig", "") or "")
+    text = text.lower()
+    for needles, hint in _CONNECT_HINTS:
+        if any(n in text for n in needles):
+            return hint
+    return None
 
 
 def get_engine() -> Engine:

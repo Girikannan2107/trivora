@@ -64,6 +64,14 @@ def ensure_ready(budget_s: float = 40.0) -> None:
                                      "so Echo needs a Postgres database (Supabase or Neon): add DATABASE_URL in "
                                      "Vercel → Settings → Environment Variables, then redeploy.")
         db.get_engine()
+        try:
+            pipeline.close_stalled()  # uploads a stopped function left in "Processing"
+        except Exception as exc:  # noqa: BLE001 — never block start-up on this clean-up
+            log("ERROR", "pipeline", f"close_stalled: {type(exc).__name__}")
+        try:
+            restore_demo_accounts()
+        except Exception as exc:  # noqa: BLE001 — e.g. tables not created yet on a brand-new database
+            log("ERROR", "auth", f"restore_demo_accounts: {type(exc).__name__}")
         if settings.AUTO_SEED_DEMO:
             from .seed import SeedInProgress, seed_step
 
@@ -88,6 +96,9 @@ LOADING_DETAIL = "Echo is loading its SAMPLE data for the first time. This page 
 def _safe_message(exc: BaseException) -> str:
     if isinstance(exc, (db.SchemaMismatch, StartupConfigError)):
         return str(exc)  # names settings, tables and columns only, never credentials
+    hint = db.connection_hint(exc)
+    if hint:
+        return f"Echo could not reach its database: {hint}."
     return f"Echo could not start ({type(exc).__name__}). Check DATABASE_URL and the server logs."
 
 
@@ -920,9 +931,37 @@ def admin_audit_export(user=Admin) -> Response:
     return _csv(db.rows(db.select(db.audit).order_by(db.audit.c.seq)), "echo-audit-log.csv")
 
 
+def demo_usernames() -> set:
+    """Accounts the sign-in page lists with the public demo password. While they are listed they stay usable:
+    nobody can disable, demote, move or re-password them (anyone can sign in as the demo admin)."""
+    if not (settings.SHOW_DEMO_LOGINS and settings.AUTO_SEED_DEMO):
+        return set()
+    from .seed import manifest
+
+    try:
+        return {u["username"] for u in manifest()["users"] if u.get("demo")}
+    except FileNotFoundError:
+        return set()
+
+
+def restore_demo_accounts() -> int:
+    """Re-enable listed demo accounts that were disabled. Passwords and roles are not touched."""
+    names = demo_usernames()
+    if not names:
+        return 0
+    off = db.rows(db.select(db.users.c.username).where(db.users.c.username.in_(sorted(names)),
+                                                        db.users.c.active.is_(False)))
+    for u in off:
+        db.execute(db.update(db.users).where(db.users.c.username == u["username"]).values(active=True))
+        audit_event("system", "admin", "Account enabled", u["username"], "disabled", "demo account listed on the sign-in page")
+    return len(off)
+
+
 @app.get("/api/admin/users")
 def admin_users(user=Admin):
-    return {"users": [public_user(u) for u in db.rows(db.select(db.users).order_by(db.users.c.created_at))],
+    demo = demo_usernames()
+    return {"users": [{**public_user(u), "demo": u["username"] in demo}
+                      for u in db.rows(db.select(db.users).order_by(db.users.c.created_at))],
             "signins": db.rows(db.select(db.signins).order_by(db.signins.c.id.desc()).limit(50)),
             "roles": ROLE_LABELS}
 
@@ -958,6 +997,11 @@ def admin_user_update(uid: str, body: UserUpdate, user=Admin):
         raise HTTPException(404, "No such user.")
     if u["id"] == user["id"] and (body.active is False or (body.role and body.role != "admin")):
         raise HTTPException(409, "You cannot disable or demote your own account.")
+    if u["username"] in demo_usernames() and (
+            body.active is False or body.reset_password or (body.role and body.role != u["role"])
+            or (body.startups is not None and body.startups != (u["startups"] or []))):
+        raise HTTPException(409, "This is a demo account listed on the sign-in page. It cannot be disabled, "
+                                 "given a new password, or moved to another role or startup while demo logins are shown.")
     values: Dict[str, Any] = {}
     role = body.role or u["role"]
     startups_ = body.startups if body.startups is not None else (u["startups"] or [])

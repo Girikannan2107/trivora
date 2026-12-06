@@ -137,7 +137,7 @@ Other ways to run Echo:
 
 The short version is below. The full steps, the error messages and what was verified are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-1. **Database.** Create a Supabase project in `us-east-1` and copy its *Session pooler* connection string, adding `?sslmode=require`. (Or connect Neon or Supabase under Vercel → Storage, which sets `POSTGRES_URL`.)
+1. **Database.** Create a Supabase project in `us-east-1` and copy its *Transaction pooler* connection string (port 6543, not the Session pooler), adding `?sslmode=require`. (Or connect Neon or Supabase under Vercel → Storage, which sets `POSTGRES_URL`.)
 2. **Vercel.** Import the repository and keep the root directory as the repository root.
 3. **Environment variables** (Production and Preview):
    * `DATABASE_URL`: the connection string.
