@@ -29,8 +29,9 @@ EXPERIMENTS = {
 
 class TrackedRun:
     def __init__(self, experiment: str, name: str, user: str = "system", params: Optional[Dict[str, Any]] = None,
-                 tags: Optional[Dict[str, Any]] = None) -> None:
+                 tags: Optional[Dict[str, Any]] = None, live: bool = False) -> None:
         self.id = db.new_id()
+        self.live = live  # write each step as it ends, so a run cut off part-way still shows how far it got
         self.experiment = experiment
         self.name = name
         self.user = user
@@ -83,6 +84,8 @@ class TrackedRun:
             self.add_step(name, "failed", info["detail"], int((time.time() - t0) * 1000), info["counts"])
             raise
         self.add_step(name, info["status"], info["detail"], int((time.time() - t0) * 1000), info["counts"])
+        if self.live:
+            self.flush()
 
     def flush(self) -> None:
         db.execute(db.update(db.runs).where(db.runs.c.id == self.id).values(
@@ -113,13 +116,15 @@ def _jsonable(d: Dict[str, Any]) -> Dict[str, Any]:
 
 @contextmanager
 def tracked(experiment: str, name: str, user: str = "system", params: Optional[Dict[str, Any]] = None,
-            tags: Optional[Dict[str, Any]] = None) -> Iterator[TrackedRun]:
-    run = TrackedRun(experiment, name, user, params, tags)
+            tags: Optional[Dict[str, Any]] = None, live: bool = False) -> Iterator[TrackedRun]:
+    run = TrackedRun(experiment, name, user, params, tags, live=live)
     try:
         yield run
     except Exception as exc:
-        run.set_tag("error", f"{type(exc).__name__}: {exc}"[:300])
-        run.finish("FAILED")
+        status = getattr(exc, "run_status", "FAILED")  # e.g. PAUSED: the work continues in another run
+        if status == "FAILED":
+            run.set_tag("error", f"{type(exc).__name__}: {exc}"[:300])
+        run.finish(status)
         raise
     run.finish("FINISHED")
 
@@ -172,9 +177,17 @@ def _mirror_in_background(run: "TrackedRun", status: str, duration: int) -> None
     else:
         try:
             mlflow_id, mlflow_status = mirror_to_mlflow(run, status, duration)
-        except Exception as exc:  # noqa: BLE001 — the local record is the source of truth
+        except httpx.HTTPStatusError as exc:  # MLflow answered
+            if exc.response.status_code >= 500 or exc.response.status_code == 429:
+                _mirror_backoff["until"] = time.time() + MIRROR_BACKOFF_SECONDS
+            try:  # MLflow's own reason ("Names may only contain ..."), not the URL
+                reason = exc.response.json().get("message", "")
+            except Exception:  # noqa: BLE001
+                reason = exc.response.text
+            mlflow_status = f"mirror failed: HTTP {exc.response.status_code} {reason}"[:200]
+        except Exception as exc:  # noqa: BLE001 — unreachable; the local record is the source of truth
             _mirror_backoff["until"] = time.time() + MIRROR_BACKOFF_SECONDS
-            mlflow_status = f"mirror failed: {exc}"[:200]
+            mlflow_status = f"mirror failed: {type(exc).__name__}: {exc}"[:200]
     try:
         db.execute(db.update(db.runs).where(db.runs.c.id == run.id).values(
             mlflow_run_id=mlflow_id, mlflow_status=mlflow_status))
@@ -227,6 +240,14 @@ def _experiment_id(client: httpx.Client, name: str) -> str:
     return exp_id
 
 
+def mlflow_key(name: str) -> str:
+    """MLflow accepts only letters, digits, ``_ - . / `` and spaces in names: "claims (F4)" becomes
+    "claims _F4_" and "judge · issue" becomes "judge _ issue"."""
+    import re
+
+    return re.sub(r"[^A-Za-z0-9_\-. /]", "_", name).strip()[:250] or "_"
+
+
 def mirror_to_mlflow(run: TrackedRun, status: str, duration_ms: int) -> tuple[str, str]:
     if not mlflow_configured():
         return "", "not configured"
@@ -239,12 +260,12 @@ def mirror_to_mlflow(run: TrackedRun, status: str, duration_ms: int) -> tuple[st
         })
         r.raise_for_status()
         mlflow_run_id = r.json()["run"]["info"]["run_id"]
-        params = [{"key": k[:250], "value": str(v)[:6000]} for k, v in run.params.items()]
-        metrics = [{"key": k[:250], "value": float(v), "timestamp": now_ms, "step": 0} for k, v in run.metrics.items()]
+        params = [{"key": mlflow_key(k), "value": str(v)[:6000]} for k, v in run.params.items()]
+        metrics = [{"key": mlflow_key(k), "value": float(v), "timestamp": now_ms, "step": 0} for k, v in run.metrics.items()]
         for st in run.steps:
-            metrics.append({"key": f"step_ms.{st['name']}"[:250], "value": float(st["duration_ms"]),
+            metrics.append({"key": mlflow_key(f"step_ms.{st['name']}"), "value": float(st["duration_ms"]),
                             "timestamp": now_ms, "step": st["index"]})
-        tags = [{"key": k[:250], "value": str(v)[:5000]} for k, v in run.tags.items()]
+        tags = [{"key": mlflow_key(k), "value": str(v)[:5000]} for k, v in run.tags.items()]
         tags.append({"key": "echo.steps", "value": " → ".join(f"{s['name']}:{s['status']}" for s in run.steps)[:5000]})
         client.post("/runs/log-batch", json={"run_id": mlflow_run_id, "params": params[:100],
                                              "metrics": metrics[:1000], "tags": tags[:100]}).raise_for_status()

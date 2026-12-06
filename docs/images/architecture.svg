@@ -1,113 +1,142 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
   <title>Echo architecture</title>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#64748B"/></marker>
     <style>
       .t{font-size:15px;font-weight:600;fill:#0F172A}.s{font-size:12px;fill:#475569}.w{font-size:15px;font-weight:600;fill:#fff}.ws{font-size:12px;fill:#CBD5E1}
       .l{stroke:#64748B;stroke-width:1.6;fill:none;marker-end:url(#a)}.lab{font-size:11.5px;fill:#334155}
-      .zone{font-size:12px;font-weight:700;letter-spacing:.08em;fill:#64748B}
+      .zone{font-size:12px;font-weight:700;letter-spacing:.08em;fill:#64748B}.acc{font-size:12px;fill:#FCD34D}
     </style>
   </defs>
-  <rect width="1200" height="760" fill="#F8FAFC"/>
+  <rect width="1200" height="900" fill="#F8FAFC"/>
 
-  <!-- Users -->
+  <!-- People -->
   <text x="40" y="44" class="zone">PEOPLE</text>
-  <rect x="40" y="58" width="200" height="120" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <rect x="40" y="58" width="200" height="150" rx="12" fill="#fff" stroke="#E2E8F0"/>
   <text x="58" y="86" class="t">Browser</text>
   <text x="58" y="108" class="s">Founders · Mentors</text>
   <text x="58" y="126" class="s">Programme manager · Admin</text>
-  <text x="58" y="150" class="s">HttpOnly echo_session cookie</text>
+  <text x="58" y="150" class="s">HttpOnly echo_session cookie,</text>
   <text x="58" y="166" class="s">no token in JS storage</text>
+  <text x="58" y="190" class="s">22 interface languages</text>
 
   <!-- Vercel -->
-  <text x="300" y="44" class="zone">VERCEL · CDN + FUNCTION</text>
-  <rect x="300" y="58" width="330" height="200" rx="12" fill="#fff" stroke="#E2E8F0"/>
-  <rect x="318" y="76" width="294" height="70" rx="10" fill="#EEF0FF"/>
-  <text x="334" y="102" class="t">Web app on the CDN (React · Vite)</text>
-  <text x="334" y="122" class="s">Ask · Library · Discover · Cemetery ·</text>
-  <text x="334" y="138" class="s">Timeline · Review · Admin</text>
-  <rect x="318" y="160" width="294" height="84" rx="10" fill="#EEF0FF"/>
-  <text x="334" y="186" class="t">/api/* → Python function</text>
-  <text x="334" y="206" class="s">api/index.py loads the whole API →</text>
-  <text x="334" y="222" class="s">same domain: no CORS, no proxy</text>
-  <text x="334" y="238" class="s">60 s limit · SAMPLE loads in slices</text>
+  <text x="290" y="44" class="zone">VERCEL · CDN + FUNCTION</text>
+  <rect x="290" y="58" width="340" height="250" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <rect x="308" y="76" width="304" height="98" rx="10" fill="#EEF0FF"/>
+  <text x="324" y="100" class="t">Web app on the CDN</text>
+  <text x="324" y="120" class="s">React 18 · TypeScript · Vite · Tailwind</text>
+  <text x="324" y="138" class="s">sidebar built from the role map; tabs keep</text>
+  <text x="324" y="156" class="s">their state; large uploads continue in slices</text>
+  <rect x="308" y="186" width="304" height="106" rx="10" fill="#EEF0FF"/>
+  <text x="324" y="210" class="t">/api/* → one Python function</text>
+  <text x="324" y="230" class="s">api/index.py loads the whole FastAPI app</text>
+  <text x="324" y="248" class="s">same domain: no CORS, no proxy</text>
+  <text x="324" y="266" class="s">60 s limit: uploads work 30 s, save, continue</text>
+  <text x="324" y="284" class="s">≤ 5 DB connections per instance</text>
 
-  <path d="M240 118 H300" class="l"/>
-  <text x="246" y="110" class="lab">HTTPS</text>
+  <path class="l" d="M240 133 H288"/>
+  <text x="247" y="124" class="lab">HTTPS</text>
+  <path class="l" d="M630 240 H668"/>
 
-  <!-- API inside the Vercel function -->
-  <text x="690" y="44" class="zone">INSIDE THE VERCEL FUNCTION</text>
-  <rect x="690" y="58" width="470" height="470" rx="12" fill="#111827"/>
-  <text x="712" y="88" class="w">Echo API (FastAPI · backend/app)</text>
-  <text x="712" y="108" class="ws">every read filtered by role + visibility in SQL (app/access.py)</text>
+  <!-- API -->
+  <text x="670" y="44" class="zone">INSIDE THE FUNCTION · FASTAPI (backend/app)</text>
+  <rect x="670" y="58" width="490" height="570" rx="14" fill="#0F172A"/>
+  <rect x="690" y="74" width="450" height="68" rx="10" fill="#1E293B" stroke="#F59E0B" stroke-opacity=".55"/>
+  <text x="708" y="98" class="w">Access layer · access.py + rolemap.py</text>
+  <text x="708" y="117" class="acc">role map: who opens each page and action, tested against the API</text>
+  <text x="708" y="133" class="ws">visibility filtered in the SQL query, before any search or model call</text>
 
-  <rect x="712" y="124" width="426" height="118" rx="10" fill="#1F2937"/>
-  <text x="728" y="148" class="w">Ingestion pipeline (one tracked run)</text>
-  <text x="728" y="170" class="ws">parse (pdf · docx · pptx · eml · csv · txt) → translate (Indic)</text>
-  <text x="728" y="188" class="ws">→ chunk → embed → extract memory units → verify (review)</text>
-  <text x="728" y="206" class="ws">→ link: supersede · contradiction → cemetery → discovery</text>
-  <text x="728" y="226" class="ws">chunk edits keep revisions · reprocess · delete · re-embed</text>
+  <rect x="690" y="152" width="450" height="128" rx="10" fill="#1E293B"/>
+  <text x="708" y="176" class="w">Ingestion pipeline · pipeline.py (a tracked run)</text>
+  <text x="708" y="198" class="ws">validate → parse → translate → chunk → extract → rules R1–R6</text>
+  <text x="708" y="216" class="ws">→ embed → index → link → cemetery → discover → claims</text>
+  <text x="708" y="238" class="ws">large files: chunks saved in ingest_work; each request reads</text>
+  <text x="708" y="254" class="ws">and embeds within its time budget, then pauses (run PAUSED)</text>
+  <text x="708" y="270" class="ws">stalled uploads are marked Failed and resume on Reprocess</text>
 
-  <rect x="712" y="252" width="206" height="128" rx="10" fill="#1F2937"/>
-  <text x="728" y="276" class="w">Hybrid retrieval</text>
-  <text x="728" y="296" class="ws">BM25 + concept expansion</text>
-  <text x="728" y="312" class="ws">dense vectors</text>
-  <text x="728" y="328" class="ws">phrase graph + PPR</text>
-  <text x="728" y="344" class="ws">(HippoRAG idea)</text>
-  <text x="728" y="364" class="ws">RRF fusion → rerank</text>
+  <rect x="690" y="292" width="220" height="122" rx="10" fill="#1E293B"/>
+  <text x="708" y="316" class="w">Hybrid retrieval</text>
+  <text x="708" y="338" class="ws">BM25 + concept expansion</text>
+  <text x="708" y="356" class="ws">dense vectors (768-d)</text>
+  <text x="708" y="374" class="ws">phrase graph + PPR (HippoRAG)</text>
+  <text x="708" y="396" class="ws">RRF fusion → rerank → evidence</text>
 
-  <rect x="932" y="252" width="206" height="128" rx="10" fill="#1F2937"/>
-  <text x="948" y="276" class="w">Memory engines</text>
-  <text x="948" y="296" class="ws">Ask Echo (cited, as-of)</text>
-  <text x="948" y="312" class="ws">Decision timeline</text>
-  <text x="948" y="328" class="ws">Forgotten-knowledge</text>
-  <text x="948" y="344" class="ws">Knowledge Cemetery</text>
-  <text x="948" y="364" class="ws">Lessons · notifications</text>
+  <rect x="920" y="292" width="220" height="122" rx="10" fill="#1E293B"/>
+  <text x="938" y="316" class="w">Memory engines</text>
+  <text x="938" y="338" class="ws">Ask Echo (cited, as-of date)</text>
+  <text x="938" y="356" class="ws">Decision timeline · supersede</text>
+  <text x="938" y="374" class="ws">Forgotten knowledge · Cemetery</text>
+  <text x="938" y="396" class="ws">Draft Radar · Wiki · FAQ · F1–F5</text>
 
-  <rect x="712" y="390" width="426" height="52" rx="10" fill="#1F2937"/>
-  <text x="728" y="412" class="w">Governance</text>
-  <text x="728" y="430" class="ws">sign-in lockout · RBAC · hash-chained audit log · review inbox</text>
+  <rect x="690" y="426" width="450" height="64" rx="10" fill="#1E293B"/>
+  <text x="708" y="450" class="w">Governance</text>
+  <text x="708" y="472" class="ws">sign-in lockout · Review Inbox · hash-chained audit · demo accounts kept</text>
 
-  <rect x="712" y="452" width="206" height="60" rx="10" fill="#1F2937"/>
-  <text x="728" y="476" class="w">Run tracking</text>
-  <text x="728" y="496" class="ws">runs table · optional MLflow</text>
-  <rect x="932" y="452" width="206" height="60" rx="10" fill="#1F2937"/>
-  <text x="948" y="476" class="w">Evaluation</text>
-  <text x="948" y="496" class="ws">answers · recall · leaks</text>
+  <rect x="690" y="502" width="220" height="108" rx="10" fill="#1E293B"/>
+  <text x="708" y="526" class="w">Run tracking</text>
+  <text x="708" y="548" class="ws">every pipeline, answer and</text>
+  <text x="708" y="566" class="ws">evaluation is a run with steps,</text>
+  <text x="708" y="584" class="ws">params and metrics → MLflow</text>
 
-  <path d="M630 202 H690" class="l"/>
-  <text x="634" y="194" class="lab">runs</text>
+  <rect x="920" y="502" width="220" height="108" rx="10" fill="#1E293B"/>
+  <text x="938" y="526" class="w">Evaluation</text>
+  <text x="938" y="548" class="ws">answers · recall@5 vs vector</text>
+  <text x="938" y="566" class="ws">discovery cases · leak test</text>
+  <text x="938" y="584" class="ws">(every user × doc × feature)</text>
 
   <!-- Data -->
-  <text x="40" y="330" class="zone">DATA</text>
-  <rect x="40" y="344" width="590" height="184" rx="12" fill="#fff" stroke="#E2E8F0"/>
-  <rect x="58" y="362" width="270" height="148" rx="10" fill="#E8F6EF"/>
-  <text x="74" y="388" class="t">Postgres</text>
-  <text x="74" y="408" class="s">Supabase or Neon · us-east-1</text>
-  <text x="74" y="430" class="s">users · startups · documents · chunks</text>
-  <text x="74" y="446" class="s">memories · edges · cemetery · lessons</text>
-  <text x="74" y="462" class="s">discoveries · runs · audit · settings</text>
-  <text x="74" y="488" class="s">(SQLite for local runs)</text>
-  <rect x="342" y="362" width="270" height="148" rx="10" fill="#FFF4E5"/>
-  <text x="358" y="388" class="t">Optional model APIs</text>
-  <text x="358" y="410" class="s">Gemma (OpenAI-compatible chat):</text>
-  <text x="358" y="426" class="s">extraction · judging · answers</text>
-  <text x="358" y="446" class="s">Gemini embeddings (768-d)</text>
-  <text x="358" y="466" class="s">Sarvam Indic translation</text>
-  <text x="358" y="488" class="s">every reply validated; heuristic fallback</text>
+  <text x="40" y="354" class="zone">DATA AND OPTIONAL SERVICES</text>
+  <rect x="40" y="368" width="590" height="260" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <rect x="58" y="386" width="270" height="226" rx="10" fill="#ECFDF3"/>
+  <text x="74" y="410" class="t">Postgres</text>
+  <text x="74" y="430" class="s">Supabase transaction pooler (6543)</text>
+  <text x="74" y="448" class="s">or Neon · us-east-1 next to iad1</text>
+  <text x="74" y="472" class="s">users · startups · documents · chunks</text>
+  <text x="74" y="490" class="s">memories · edges · proposals · cemetery</text>
+  <text x="74" y="508" class="s">discoveries · wiki · faqs · runs · audit</text>
+  <text x="74" y="526" class="s">settings · ingest_work</text>
+  <text x="74" y="552" class="s">SQLAlchemy Core · psycopg 3</text>
+  <text x="74" y="570" class="s">errors name their cause (limit, password…)</text>
+  <text x="74" y="596" class="s">SQLite for local runs and tests</text>
 
-  <path d="M690 420 H630" class="l"/>
-  <text x="640" y="412" class="lab">SQL</text>
+  <rect x="342" y="386" width="270" height="226" rx="10" fill="#FFF7ED"/>
+  <text x="358" y="410" class="t">Optional model APIs</text>
+  <text x="358" y="434" class="s">Gemma (OpenAI-compatible chat):</text>
+  <text x="358" y="452" class="s">extraction · judging · answers</text>
+  <text x="358" y="474" class="s">Gemini embeddings (768-d)</text>
+  <text x="358" y="496" class="s">Sarvam translation, 22 languages</text>
+  <text x="358" y="518" class="s">MLflow server (mirror of runs)</text>
+  <text x="358" y="548" class="s">every reply validated (JSON, citations,</text>
+  <text x="358" y="566" class="s">evidence ids); heuristic fallback,</text>
+  <text x="358" y="584" class="s">so Echo runs with no keys at all</text>
 
-  <!-- Leak-safe banner -->
-  <rect x="40" y="560" width="1120" height="170" rx="12" fill="#fff" stroke="#E2E8F0"/>
-  <text x="60" y="590" class="t">Who sees what (enforced in the database query, before retrieval, discovery, graph or any model call)</text>
-  <rect x="60" y="606" width="250" height="104" rx="10" fill="#EEF0FF"/>
-  <text x="76" y="632" class="t">Private</text><text x="76" y="652" class="s">the author,</text><text x="76" y="668" class="s">the programme manager</text><text x="76" y="684" class="s">and the platform admin</text>
-  <rect x="326" y="606" width="250" height="104" rx="10" fill="#FFF4E5"/>
-  <text x="342" y="632" class="t">Shared</text><text x="342" y="652" class="s">the startup's founders,</text><text x="342" y="668" class="s">its assigned mentors,</text><text x="342" y="684" class="s">the manager and admin</text>
-  <rect x="592" y="606" width="250" height="104" rx="10" fill="#E8F6EF"/>
-  <text x="608" y="632" class="t">Programme</text><text x="608" y="652" class="s">everyone in the hub</text>
-  <rect x="858" y="606" width="282" height="104" rx="10" fill="#F1F5F9"/>
-  <text x="874" y="632" class="t">Checked by the evaluation</text><text x="874" y="652" class="s">every user × every document,</text><text x="874" y="668" class="s">through search, ask, discovery,</text><text x="874" y="684" class="s">cemetery and timeline</text>
+  <path class="l" d="M668 450 H632"/>
+  <text x="636" y="440" class="lab">SQL</text>
+  <path class="l" d="M668 560 H632"/>
+  <text x="633" y="548" class="lab">HTTPS</text>
+
+  <!-- Who sees what -->
+  <rect x="40" y="656" width="1120" height="210" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <text x="60" y="688" class="t">Who sees what (enforced in the database query, before retrieval, discovery, graph or any model call)</text>
+  <rect x="60" y="706" width="250" height="140" rx="10" fill="#EEF0FF"/>
+  <text x="76" y="732" class="t">Private</text>
+  <text x="76" y="754" class="s">the uploader,</text>
+  <text x="76" y="772" class="s">the programme manager</text>
+  <text x="76" y="790" class="s">and the platform admin</text>
+  <rect x="326" y="706" width="250" height="140" rx="10" fill="#FFF7ED"/>
+  <text x="342" y="732" class="t">Shared</text>
+  <text x="342" y="754" class="s">the startup's founders,</text>
+  <text x="342" y="772" class="s">its assigned mentors,</text>
+  <text x="342" y="790" class="s">the manager and admin</text>
+  <text x="342" y="814" class="s">(hub-wide: mentors and staff)</text>
+  <rect x="592" y="706" width="250" height="140" rx="10" fill="#ECFDF3"/>
+  <text x="608" y="732" class="t">Programme</text>
+  <text x="608" y="754" class="s">everyone in the hub</text>
+  <rect x="858" y="706" width="282" height="140" rx="10" fill="#F1F5F9"/>
+  <text x="874" y="732" class="t">Checked by the evaluation</text>
+  <text x="874" y="754" class="s">every user × every document,</text>
+  <text x="874" y="772" class="s">through search, ask, discovery,</text>
+  <text x="874" y="790" class="s">cemetery, timeline and F1–F5:</text>
+  <text x="874" y="808" class="s">0 leaks in 774 + 204 checks</text>
 </svg>

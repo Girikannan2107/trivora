@@ -4,7 +4,7 @@ from conftest import login
 
 
 def test_llm_answer_citations_are_checked(client, monkeypatch):
-    from app import ask, llm
+    from app import llm
 
     monkeypatch.setattr(llm, "enabled", lambda: True)
     # The model cites a passage that was never supplied ([9]) and one that was ([1]).

@@ -22,9 +22,20 @@ Choose one.
 
 **Supabase.**
 1. Create a project in region **East US (N. Virginia), `us-east-1`**. Vercel functions run in `iad1` (Washington, D.C.), right next to it.
-2. Open Project → **Connect** → *Session pooler* and copy the URI:
-   `postgresql://postgres.<project-ref>:<db-password>@aws-0-us-east-1.pooler.supabase.com:5432/postgres`
+2. Open Project → **Connect** → *Transaction pooler* and copy the URI (port **6543**):
+   `postgresql://postgres.<project-ref>:<db-password>@aws-0-us-east-1.pooler.supabase.com:6543/postgres`
 3. Add `?sslmode=require` to the end.
+
+Use the Transaction pooler, not the Session pooler (port 5432). On Vercel every function instance has its own
+connections, and idle instances keep them. The Session pooler admits only a few clients in total. Once they
+are used up, every request fails with "the database refused new connections". Echo works with the Transaction
+pooler as it is: it does not use server-side prepared statements. Each instance also keeps at most 5
+connections (`DB_POOL_SIZE` 2 + `DB_MAX_OVERFLOW` 3), and gives up on a connection after
+`DB_CONNECT_TIMEOUT` (10 s).
+
+Large uploads: on Vercel a request spends at most `INGEST_BUDGET_S` (30 s by default there) reading and
+embedding a document, saves its progress, and the web app asks the next request to continue, so a big file never
+reaches the 60-second limit. A tested 1,008-chunk SAMPLE PDF finished in 3 requests with a 3-second budget.
 
 **Neon, or Supabase through the Vercel Marketplace.**
 1. Vercel → Project → **Storage** → connect a database.
@@ -68,7 +79,11 @@ Notes:
 | `DATABASE_URL is not set …` | Add `DATABASE_URL` (step 2) and redeploy. A Vercel function cannot keep SQLite data. |
 | `SESSION_SECRET is not set …` | Add a `SESSION_SECRET` of 32+ characters and redeploy. Without it, sessions could be forged. |
 | `DATABASE_URL points at a database whose tables belong to another application …` | Use a new, empty database. |
-| `Echo could not start (OperationalError) …` | Postgres refused the connection: check the password, the host and `?sslmode=require`. The full error is in Vercel → Deployments → Functions → Logs. |
+| `Echo could not reach its database: the database refused new connections …` | The pooler's connection limit is used up. Switch `DATABASE_URL` to the Transaction pooler (port 6543) and redeploy; redeploying also closes the connections the old instances held. |
+| `Echo could not reach its database: … user name or password …` | Copy the password again from Supabase → Database settings, or reset it there. |
+| `Echo could not reach its database: … host name … cannot be found` / `… refused the connection` | The host or port in `DATABASE_URL` is wrong. |
+| `Echo could not reach its database: … did not answer in time` | The Supabase project may be paused (free projects pause after a week without use): restore it in Supabase. |
+| `Echo could not start (OperationalError) …` | Another connection error. The full error is in Vercel → Deployments → Functions → Logs. |
 | `Echo could not start: … in the environment variable(s) X` | The value of X has the wrong format, for example `AUTO_SEED_DEMO=maybe`. |
 
 Messages name settings only, never their values.
@@ -130,7 +145,7 @@ With the database in the same region, the same pages take tens of milliseconds.
   This was repeated 3 times. Before the table-creation lock was added, the same test failed with a duplicate-type error.
 - Loading one document per slice resumes correctly, without duplicates, and finishes a document left half-processed (`backend/tests/test_vercel.py`).
 - Without `DATABASE_URL`, or without `SESSION_SECRET`, the function answers 503 naming the missing setting.
-- The full test suite (100 tests) passes on SQLite and on PostgreSQL 16. The regression check is unchanged. The evaluation still reports 0 leaks (774 + 204 checks).
+- The full test suite (150 tests) passes on SQLite and on PostgreSQL 16. The regression check is unchanged. The evaluation still reports 0 leaks (774 + 204 checks).
 - The browser test `scripts/e2e_crawl.mjs` (94 checks) opens every tab as a founder, a mentor, a manager and an admin, and checks kept tab state and scroll, the hideable sidebar, the language cookie, the cached sign-in on reload, sync between browser tabs, chat fork and rewind, the wiki, FAQ, task queue, an upload with a named language and the Experiments page.
 - An existing database from an earlier Echo version gains the three new tables (`wiki_notes`, `faqs`, `conversation_forks`) on start; no existing table is changed.
 

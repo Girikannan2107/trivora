@@ -94,3 +94,24 @@ export const api = {
     URL.revokeObjectURL(a.href);
   },
 };
+
+/** A large upload is processed over several requests: the server answers with `progress` until it is done. */
+export type UploadProgress = { phase: "extract" | "embed" | "index"; done: number; total: number } | null;
+
+export function progressLabel(p: UploadProgress): string {
+  if (!p) return "";
+  if (p.phase === "index") return `Building the index for ${p.total} chunks…`;
+  return `${p.phase === "extract" ? "Reading" : "Embedding"} ${p.done} of ${p.total} chunks…`;
+}
+
+/** Keep asking the server to continue a paused upload until the document is Ready (or fails). */
+export async function untilProcessed<T extends { id: string; progress?: UploadProgress }>(
+  doc: T, onProgress?: (p: UploadProgress) => void): Promise<T> {
+  let d = doc;
+  while (d.progress) {
+    onProgress?.(d.progress);
+    d = await api.post<T>(`/api/documents/${d.id}/continue`);
+  }
+  onProgress?.(null);
+  return d;
+}

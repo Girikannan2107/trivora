@@ -79,7 +79,7 @@ export function Stat({ label, value, sub, tone, icon }: { label: string; value: 
   const t = { brand: "bg-lav text-brand", good: "bg-goodbg text-good", warn: "bg-warnbg text-warn", crit: "bg-critbg text-crit" }[tone ?? "brand"];
   return (
     <div className="card px-4 py-3.5 flex items-start gap-3">
-      {icon && <div className={cx("w-9 h-9 rounded-lg flex items-center justify-center shrink-0", t)}>{icon}</div>}
+      {icon && <div className={cx("w-9 h-9 rounded-[4px] flex items-center justify-center shrink-0", t)}>{icon}</div>}
       <div className="min-w-0">
         <div className="text-[12.5px] text-muted">{label}</div>
         <div className="text-[24px] leading-tight font-semibold text-ink">{value}</div>
@@ -145,7 +145,7 @@ export function EngineChip({ state }: { state: string }) {
 export function Empty({ children, icon }: { children: React.ReactNode; icon?: React.ReactNode }) {
   return (
     <div className="px-6 py-10 text-center text-[13.5px] text-muted">
-      {icon && <div className="mx-auto mb-2 w-10 h-10 rounded-xl bg-slate-100 text-faint flex items-center justify-center">{icon}</div>}
+      {icon && <div className="mx-auto mb-2 w-10 h-10 rounded-[4px] bg-slate-100 text-faint flex items-center justify-center">{icon}</div>}
       {children}
     </div>
   );

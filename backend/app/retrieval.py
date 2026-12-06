@@ -29,6 +29,7 @@ import numpy as np
 from . import access, db
 from .concepts import CONCEPTS, concept_tokens, concepts_in, expansion_terms, label
 from .embeddings import Embedder, EmbeddingUnavailable
+from .governance import log
 
 STOP = set("""a an the and or but if of to in on at by for with from into onto over under about after before
 between during is are was were be been being am do does did done have has had having this that these those it its
@@ -94,11 +95,12 @@ class Index:
     phrase_keys: List[str]
     p2c: Dict[int, Set[int]]
     adjacency: np.ndarray
+    vector_chunks: int = 0  # chunks with a vector of the current encoder
     built_at: float = field(default_factory=time.time)
 
     def stats(self) -> Dict[str, int]:
         return {"chunks": len(self.chunk_ids), "phrase_nodes": len(self.phrase_keys),
-                "mention_edges": int(sum(len(v) for v in self.p2c.values()))}
+                "mention_edges": int(sum(len(v) for v in self.p2c.values())), "vector_chunks": self.vector_chunks}
 
 
 _cache: Dict[str, Tuple[Tuple, Index]] = {}
@@ -132,8 +134,17 @@ def build_index(scope: access.Scope) -> Index:
 
     signature = Embedder().signature
     vecs = None
-    if rows and all(r.get("embedding") and r.get("embed_signature") == signature for r in rows):
-        vecs = np.array([r["embedding"] for r in rows], dtype=np.float64)
+    has_vec = np.array([bool(r.get("embedding")) and r.get("embed_signature") == signature for r in rows], dtype=bool)
+    if rows and has_vec.any():
+        # chunks embedded with another encoder (an API failure, or a switch before re-indexing) get a zero
+        # vector: they still rank by keyword and graph, and one stale chunk no longer turns vectors off
+        dim = len(next(r["embedding"] for r, ok in zip(rows, has_vec) if ok))
+        vecs = np.zeros((len(rows), dim), dtype=np.float64)
+        for i, r in enumerate(rows):
+            if has_vec[i] and len(r["embedding"]) == dim:
+                vecs[i] = r["embedding"]
+            else:
+                has_vec[i] = False
         vecs /= np.linalg.norm(vecs, axis=1, keepdims=True) + 1e-12
 
     # graph: phrase nodes + chunk nodes
@@ -167,7 +178,8 @@ def build_index(scope: access.Scope) -> Index:
         if a is not None and b is not None and a != b:
             A[P + a, P + b] = A[P + b, P + a] = 1.0
 
-    idx = Index([r["id"] for r in rows], rows, tf, df, avgdl, vecs, signature, list(keys), p2c, A)
+    idx = Index([r["id"] for r in rows], rows, tf, df, avgdl, vecs, signature, list(keys), p2c, A,
+                int(has_vec.sum()) if rows else 0)
     with _lock:
         _cache[scope.key] = (version, idx)
     return idx
@@ -295,19 +307,22 @@ def search(scope: access.Scope, query: str, top_k: int = 8, baseline: bool = Fal
 
     embedder = Embedder()
     dense = np.zeros(n)
+    dense_used, dense_note = False, "no chunk vectors of the current encoder"
     if idx.vectors is not None:
         try:
             qv = np.array(embedder.embed_one(query, query=True))
             qv /= np.linalg.norm(qv) + 1e-12
-            dense = idx.vectors @ qv
-        except EmbeddingUnavailable:
-            pass
+            dense, dense_used = idx.vectors @ qv, True
+        except EmbeddingUnavailable as exc:  # keyword + graph still answer; the mode says vectors were off
+            dense_note = f"query embedding failed ({exc})"
+            log("WARN", "retrieval", f"vector search skipped: {exc}"[:300])
 
     if baseline:
         order = _rank(np.clip(dense, 1e-9, None) * keep, keep)[:top_k]
         hits = [Hit(idx.chunk_ids[i], float(dense[i]), 0.0, float(dense[i]), 0.0, _coverage(q_terms, idx.tf[i]),
                     idx.rows[i]) for i in order]
-        return Result(hits, "vector-only baseline", [], [], idx.stats(), q_terms, int((time.time() - t0) * 1000))
+        return Result(hits, "vector-only baseline" if dense_used else f"vector-only baseline unavailable: {dense_note}",
+                      [], [], idx.stats(), q_terms, int((time.time() - t0) * 1000))
 
     # keyword with concept expansion
     q_concepts = concept_tokens(query)
@@ -338,7 +353,7 @@ def search(scope: access.Scope, query: str, top_k: int = 8, baseline: bool = Fal
     graph = run_ppr(idx.adjacency, reset, damping)[P:] if reset.sum() > 0 else np.zeros(n)
 
     fused = np.zeros(n)
-    for scores in (kw, dense if idx.vectors is not None else np.zeros(n), graph):
+    for scores in ((kw, dense, graph) if dense_used else (kw, graph)):
         for rank, i in enumerate(_rank(scores, keep)):
             fused[i] += 1.0 / (60 + rank + 1)
     cov_q = np.array([_coverage(q_terms, c) for c in idx.tf])
@@ -347,7 +362,7 @@ def search(scope: access.Scope, query: str, top_k: int = 8, baseline: bool = Fal
     order = _rank(final, keep)[:top_k]
     hits = [Hit(idx.chunk_ids[i], float(final[i]), float(_minmax(kw)[i]), float(dense[i]),
                 float(_minmax(graph)[i]), float(_coverage(q_terms, idx.tf[i])), idx.rows[i]) for i in order]
-    mode = "hybrid: keyword + vector + graph" if idx.vectors is not None else "hybrid: keyword + graph"
+    mode = "hybrid: keyword + vector + graph" if dense_used else f"hybrid: keyword + graph ({dense_note})"
     return Result(hits, mode, [x for x in linked if not x.startswith("concept:")],
                   [label(c) for c in sorted(q_concepts)], idx.stats(), q_terms, int((time.time() - t0) * 1000))
 

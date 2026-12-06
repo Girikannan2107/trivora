@@ -75,7 +75,6 @@ def eval_questions(run, baseline: bool = False) -> Dict[str, Any]:
     for q in _load("questions.json")["questions"]:
         r = ask.ask(_user(q["as"]), q["question"], save=False, baseline=baseline)
         cited = [id2file.get(c["document_id"], "?") for c in r["citations"]]
-        hits = r.get("citations") or []
         expect = set(q["expect_docs"])
         retrieved_ok = bool(expect & set(cited)) if expect else None
         citation_precision = (sum(1 for c in cited if c in expect) / len(cited)) if (cited and expect) else None

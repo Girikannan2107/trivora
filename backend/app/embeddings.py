@@ -23,6 +23,7 @@ from typing import List
 import httpx
 import numpy as np
 
+from . import http_retry
 from .concepts import concept_tokens
 from .config import get_settings
 
@@ -101,10 +102,9 @@ class Embedder:
                     "embedContentConfig": {"taskType": "RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT",
                                            "outputDimensionality": s.EMBEDDING_DIM},
                 } for t in batch]}
-                r = client.post(f"{base}/models/{model}:batchEmbedContents",
-                                headers={"x-goog-api-key": s.EMBEDDING_API_KEY, "Content-Type": "application/json"},
-                                json=body)
-                r.raise_for_status()
+                r = http_retry.post(client, f"{base}/models/{model}:batchEmbedContents",
+                                    headers={"x-goog-api-key": s.EMBEDDING_API_KEY, "Content-Type": "application/json"},
+                                    json=body)
                 for e in r.json()["embeddings"]:
                     out.append(_normalize(np.array(e["values"][: s.EMBEDDING_DIM], dtype=np.float64)))
         return out
@@ -113,9 +113,8 @@ class Embedder:
         s = self.s
         url = s.EMBEDDING_API_URL if s.EMBEDDING_API_URL.endswith("/embeddings") else s.EMBEDDING_API_URL + "/embeddings"
         with httpx.Client(timeout=40.0) as client:
-            r = client.post(url, headers={"Authorization": f"Bearer {s.EMBEDDING_API_KEY}"},
-                            json={"model": s.EMBEDDING_MODEL_NAME, "input": texts, "dimensions": s.EMBEDDING_DIM})
-            r.raise_for_status()
+            r = http_retry.post(client, url, headers={"Authorization": f"Bearer {s.EMBEDDING_API_KEY}"},
+                                json={"model": s.EMBEDDING_MODEL_NAME, "input": texts, "dimensions": s.EMBEDDING_DIM})
             data = sorted(r.json()["data"], key=lambda d: d.get("index", 0))
         return [_normalize(np.array(d["embedding"][: s.EMBEDDING_DIM], dtype=np.float64)) for d in data]
 

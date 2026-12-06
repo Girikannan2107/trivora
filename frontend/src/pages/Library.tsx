@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BookOpen, FileText, Pencil, RefreshCw, Trash2, Upload } from "lucide-react";
-import { api } from "../api";
+import { api, progressLabel, untilProcessed, type UploadProgress } from "../api";
 import { useNav } from "../App";
 import { ItemCard, RadarPanel } from "../features";
 import { LANGUAGES } from "../i18n";
@@ -97,6 +97,7 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
   const [language, setLanguage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [progress, setProgress] = useState<UploadProgress>(null);
   const submit = async () => {
     setBusy(true); setError("");
     try {
@@ -109,6 +110,7 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
       } else {
         d = await api.post("/api/documents/text", { title, text, startup: startup || null, visibility: vis, doc_date: date || null, language });
       }
+      d = await untilProcessed(d, setProgress);
       onDone(d.id);
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
@@ -117,7 +119,7 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
       <div className="seg mb-4"><button className={cx(mode === "file" && "on")} onClick={() => setMode("file")}>Upload a file</button><button className={cx(mode === "text" && "on")} onClick={() => setMode("text")}>Paste text</button></div>
       <div className="space-y-3">
         {mode === "file" ? (
-          <label className="block rounded-xl border-2 border-dashed border-line2 p-6 text-center cursor-pointer hover:border-brand">
+          <label className="block rounded-[4px] border-2 border-dashed border-line2 p-6 text-center cursor-pointer hover:border-brand">
             <Upload size={20} className="mx-auto text-faint mb-1" />
             <div className="text-[13.5px]">{file ? file.name : "Choose a PDF, DOCX, PPTX, Markdown, text, e-mail (.eml), CSV or transcript (.vtt)"}</div>
             <div className="text-[12px] text-faint">Up to 4 MB. Scanned images need OCR, which this deployment does not run.</div>
@@ -150,14 +152,14 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
           <span className="lbl">Who can read it</span>
           <div className="grid grid-cols-3 gap-2 mt-1">
             {choices.visibility_choices.map((v: string) => (
-              <button key={v} onClick={() => setVis(v)} className={cx("rounded-lg border p-2.5 text-left", vis === v ? "border-brand bg-lav" : "border-line2")}>
+              <button key={v} onClick={() => setVis(v)} className={cx("rounded-[4px] border p-2.5 text-left", vis === v ? "border-brand bg-lav" : "border-line2")}>
                 <VisChip v={v} /><div className="text-[11.5px] text-muted mt-1">{VIS_HELP[v]}</div>
               </button>
             ))}
           </div>
         </div>
         {error && <Notice tone="red">{error}</Notice>}
-        <div className="flex justify-end gap-2 pt-1"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={busy}>{busy ? "Processing… (parse → extract → link → discover)" : "Add and process"}</button></div>
+        <div className="flex justify-end gap-2 pt-1"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={busy}>{busy ? (progress ? progressLabel(progress) : "Processing… (parse → extract → link → discover)") : "Add and process"}</button></div>
       </div>
     </Modal>
   );
@@ -192,7 +194,7 @@ function DocDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void
               <select className="inp" value={data.visibility} onChange={(e) => act("vis", () => api.patch(`/api/documents/${id}`, { visibility: e.target.value }))} aria-label="Change visibility">
                 <option value="private">Private</option><option value="shared">Shared</option><option value="programme">Programme</option>
               </select>
-              <button className="btn" disabled={!!busy} onClick={() => act("re", () => api.post(`/api/documents/${id}/reprocess`))}><RefreshCw size={15} />{busy === "re" ? "Reprocessing…" : "Reprocess"}</button>
+              <button className="btn" disabled={!!busy} onClick={() => act("re", async () => untilProcessed(await api.post(`/api/documents/${id}/reprocess`)))}><RefreshCw size={15} />{busy === "re" ? "Reprocessing…" : "Reprocess"}</button>
               <button className="btn text-crit" disabled={!!busy} onClick={() => { if (confirm("Delete this document and everything extracted from it?")) act("del", async () => { await api.del(`/api/documents/${id}`); onClose(); }); }}><Trash2 size={15} />Delete</button>
             </div>
           )}
@@ -201,7 +203,7 @@ function DocDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void
             <h3 className="font-semibold text-[14px] mb-2">What Echo learned ({data.units.length})</h3>
             <div className="space-y-2">
               {data.units.map((u: any) => (
-                <div key={u.id} className="rounded-lg border border-line p-3">
+                <div key={u.id} className="rounded-[4px] border border-line p-3">
                   <div className="flex items-center gap-2 mb-1"><KindChip kind={u.kind} /><StatusChip status={u.status} /><span className="text-[11.5px] text-faint">confidence {Math.round(u.confidence * 100)}% · {fmtDate(u.valid_from)}</span>
                     {u.kind === "decision" && <button className="link text-[12px] ml-auto" onClick={() => go(`/timeline?memory=${u.id}`)}>history →</button>}</div>
                   <div className="text-[13.5px]">{u.statement}</div>
@@ -220,7 +222,7 @@ function DocDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void
             <h3 className="font-semibold text-[14px] mb-2">Chunks ({data.chunks.length})</h3>
             <div className="space-y-2">
               {data.chunks.map((c: any) => (
-                <div key={c.id} className="rounded-lg border border-line">
+                <div key={c.id} className="rounded-[4px] border border-line">
                   <div className="flex items-center gap-2 px-3 py-1.5 border-b border-line bg-slate-50 text-[12px] text-muted">
                     <span className="mono">#{c.ord}</span><span className="truncate flex-1">{c.section || "—"}{c.page ? ` · page ${c.page}` : ""}</span>
                     {c.edited && <Chip tone="amber">edited</Chip>}

@@ -186,7 +186,6 @@ def signature(text: str) -> Dict[str, Any]:
 def deja_vu(scope: access.Scope, user: Dict[str, Any], text: str) -> List[Dict[str, Any]]:
     from . import discovery
 
-    sig = signature(text)
     own = (user.get("startups") or [None])[0] if user["role"] == "founder" else None
     items = []
     draft_terms = set(retrieval.content_terms(text))

@@ -22,7 +22,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from fastapi import HTTPException
 
 from . import access, db, layer, tracking
-from .access import PRIVATE, PROGRAMME, SHARED, VISIBILITY
+from .access import PRIVATE, SHARED, VISIBILITY
 
 STOP = set("""a an the and or of to in on for by with at from is are was were be been do does did what why how
 when who which whom whose where this that these those it its into about as not no we our you your they their

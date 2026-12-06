@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     # Vercel without Postgres: every function has its own temporary SQLite file, so data and sign-ins
     # are lost or differ between requests. Allowed only when this is set (quick throw-away demos).
     ALLOW_EPHEMERAL_DB: bool = False
+    # Connections each server process may hold. On Vercel every function instance has its own pool, and a
+    # Supabase *session* pooler allows only a few clients in total, so the pool is small there.
+    DB_POOL_SIZE: int = 2
+    DB_MAX_OVERFLOW: int = 3
+    DB_CONNECT_TIMEOUT: int = 10  # seconds; an unreachable database fails fast instead of using the 60 s limit
 
     # Sessions. SESSION_SECRET (or the older JWT_SECRET) must be set in production.
     SESSION_SECRET: str = ""
@@ -76,6 +81,9 @@ class Settings(BaseSettings):
 
     # Upload limits
     MAX_UPLOAD_MB: int = 4
+    # Seconds of reading and embedding one request may spend on an upload before it saves its progress and
+    # continues in the next request. 0 = automatic: 30 s on Vercel (its limit is 60 s), no limit elsewhere.
+    INGEST_BUDGET_S: float = 0
 
     # LLM — any OpenAI-compatible chat endpoint (Gemma through Google AI Studio by default)
     GEMMA_PROVIDER: str = "openai_compatible"

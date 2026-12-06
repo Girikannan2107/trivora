@@ -209,22 +209,30 @@ def technologies(text: str) -> List[str]:
     return sorted(found)
 
 
+def chunk_units(chunk: Dict, index: int, title: str, use_llm: bool) -> Tuple[List[Unit], str]:
+    """The units of one chunk, and the engine that read it (the LLM, or the heuristics as its fallback)."""
+    if use_llm:
+        try:
+            return llm_units(chunk.get("id", str(index)), chunk["section"], chunk["text"], title), "llm"
+        except llm.LLMUnavailable:
+            pass
+    return heuristic_units(chunk["section"], chunk["text"]), "heuristic"
+
+
 def extract(chunks: List[Dict], title: str, use_llm: bool) -> Tuple[List[Tuple[int, Unit]], str]:
     """Units per chunk (chunk index, unit) and the engine used."""
-    engine = "heuristic"
-    results: List[Tuple[int, Unit]] = []
-    sections = [(c["section"], c["text"]) for c in chunks]
+    per_chunk, engines = [], set()
     for i, c in enumerate(chunks):
-        units: List[Unit] = []
-        if use_llm:
-            try:
-                units = llm_units(c.get("id", str(i)), c["section"], c["text"], title)
-                engine = "llm"
-            except llm.LLMUnavailable:
-                units = heuristic_units(c["section"], c["text"])
-        else:
-            units = heuristic_units(c["section"], c["text"])
-        results.extend((i, u) for u in units)
+        units, engine = chunk_units(c, i, title, use_llm)
+        per_chunk.append(units)
+        engines.add(engine)
+    return finish_units(per_chunk, [(c["section"], c["text"]) for c in chunks], "llm" if "llm" in engines else "heuristic")
+
+
+def finish_units(per_chunk: List[List[Unit]], sections: List[Tuple[str, str]],
+                 engine: str) -> Tuple[List[Tuple[int, Unit]], str]:
+    """The steps that need every chunk's units: the stop fallback, attached context and de-duplication."""
+    results: List[Tuple[int, Unit]] = [(i, u) for i, units in enumerate(per_chunk) for u in units]
     if not any(u.kind == "stop" for _, u in results):
         for i, (sec, text) in enumerate(sections):
             if (sec or "").lower().strip() == "why we stopped":

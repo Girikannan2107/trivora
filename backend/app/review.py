@@ -25,7 +25,11 @@ REVIEWER_ROLES = ("manager", "admin")
 
 
 def next_ref(prefix: str, table) -> str:
-    return f"{prefix}-{db.count(table) + 1:04d}"
+    """The next free reference (R-0007, C-0003). Taken from the highest one in use, not the row count,
+    so deleting a row never makes two records share a reference."""
+    refs = db.rows(db.select(table.c.ref).where(table.c.ref.like(f"{prefix}-%")))
+    top = max((int(r["ref"].split("-", 1)[1]) for r in refs if r["ref"].split("-", 1)[1].isdigit()), default=0)
+    return f"{prefix}-{top + 1:04d}"
 
 
 def create(kind: str, source_id: Optional[str], target_id: Optional[str], reasoning: str, score: float = 0.0,
@@ -156,6 +160,15 @@ def decide(proposal_id: str, decision: str, note: str, user: Dict[str, Any]) -> 
         raise HTTPException(409, f"Already {p['state']}. Undo it first.")
     if decision == "need_info" and not note.strip():
         raise HTTPException(400, "Say what information is needed.")
+    if decision == "confirm" and p["kind"] in ("supersede", "contradiction", "verify"):
+        from . import rules
+
+        newer = db.one(db.select(db.memories).where(db.memories.c.id == p["source_id"]))
+        older = db.one(db.select(db.memories).where(db.memories.c.id == p["target_id"])) if p["target_id"] else None
+        why = (rules.check_link(p["kind"], newer, older, at_confirm=True) if p["kind"] != "verify"
+               else (None if newer else "R5: the unit no longer exists."))
+        if why:
+            raise HTTPException(409, why)
     if decision != "need_info":
         _apply(p, decision, user)
     state = {"confirm": "confirmed", "reject": "rejected", "need_info": "need_info"}[decision]
@@ -179,6 +192,9 @@ def undo(proposal_id: str, user: Dict[str, Any]) -> Dict[str, Any]:
                   .order_by(db.decisions.c.decided_at.desc()).limit(1))
     if not last:
         raise HTTPException(409, "Nothing to undo.")
+    if last["decision"] == "closed":
+        raise HTTPException(409, f"Closed under R6: {last['note'][4:] or 'a unit it linked was removed'}. "
+                                 "Nothing to undo.")
     if last["decision"] != "need_info":
         _revert(p, last["decision"])
     db.execute(db.update(db.decisions).where(db.decisions.c.id == last["id"]).values(standing=False))

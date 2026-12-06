@@ -146,7 +146,7 @@ def test_task_queue_and_document_timeline(client, manager, founder, private_doc)
     assert set(q["counts"]) >= {"Queued", "Processing", "Ready", "Failed"} and q["counts"]["Ready"] >= 29
     t = client.get(f"/api/documents/{private_doc['id']}/timeline", headers=founder).json()
     names = [s["name"] for s in t["steps"]]
-    assert names[:3] == ["parse", "translate", "chunk"] and t["run"]["status"] == "FINISHED"
+    assert names[:4] == ["validate", "parse", "translate", "chunk"] and t["run"]["status"] == "FINISHED"
     assert client.get(f"/api/documents/{private_doc['id']}/timeline", headers=login(client, "vitallink")).status_code == 404
 
 
@@ -282,6 +282,8 @@ def test_sarvam_and_google_requests_name_the_language(monkeypatch):
     sent = []
 
     class Resp:
+        status_code = 200
+
         def __init__(self, body):
             self.body = body
 

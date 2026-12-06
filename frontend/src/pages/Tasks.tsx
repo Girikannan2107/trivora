@@ -1,6 +1,6 @@
 import { ListChecks, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, untilProcessed } from "../api";
 import { useNav } from "../App";
 import { Card, cx, Empty, ErrorBox, fmtDate, Loading, Notice, PageHead, PageActive, StageChip, Stat, useAsync, VisChip } from "../ui";
 import { useContext } from "react";
@@ -21,7 +21,7 @@ export function Tasks() {
   }, [active, open]);
   const retry = async (id: string) => {
     setBusy(id); setMsg("");
-    try { await api.post(`/api/documents/${id}/reprocess`); reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(null); }
+    try { await untilProcessed(await api.post(`/api/documents/${id}/reprocess`), () => reload()); reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(null); }
   };
   if (error) return <ErrorBox error={error} />;
   if (loading && !data) return <Loading />;

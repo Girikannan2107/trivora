@@ -27,6 +27,7 @@ from typing import Dict, List, Optional, Tuple
 
 import httpx
 
+from . import http_retry
 from .config import get_settings
 
 # The 22 languages of the Eighth Schedule, with the codes used in this app (ISO 639).
@@ -95,7 +96,7 @@ GOOGLE_CODES = {"kok": "gom", "mni": "mni-Mtei"}
 class TranslationResult:
     original_language: str
     text: str
-    status: str  # skipped | translated | not_translated
+    status: str  # skipped | translated | not_translated (no translator) | failed (translator error; original kept)
     detail: str
 
 
@@ -180,19 +181,16 @@ def _translate_piece(client: httpx.Client, piece: str, lang: str) -> str:
         else:  # sarvam-translate covers all 22 scheduled languages, named explicitly
             body = {"input": piece, "source_language_code": SARVAM_CODES.get(base, f"{base}-IN"),
                     "target_language_code": "en-IN", "model": "sarvam-translate:v1"}
-        r = client.post(url, headers={"api-subscription-key": s.TRANSLATOR_API_KEY}, json=body)
-        r.raise_for_status()
+        r = http_retry.post(client, url, headers={"api-subscription-key": s.TRANSLATOR_API_KEY}, json=body)
         return r.json().get("translated_text") or ""
     if s.TRANSLATOR_PROVIDER == "google":
-        r = client.post(url, params={"key": s.TRANSLATOR_API_KEY},
+        r = http_retry.post(client, url, params={"key": s.TRANSLATOR_API_KEY},
                         json={"q": piece, "source": GOOGLE_CODES.get(base, base), "target": "en", "format": "text"})
-        r.raise_for_status()
         return r.json()["data"]["translations"][0]["translatedText"]
     headers = {"Authorization": s.TRANSLATOR_API_KEY}
     if s.TRANSLATOR_USER_ID:
         headers["userID"] = s.TRANSLATOR_USER_ID
-    r = client.post(url, headers=headers, json={"text": piece, "source_language": base, "target_language": "en"})
-    r.raise_for_status()
+    r = http_retry.post(client, url, headers=headers, json={"text": piece, "source_language": base, "target_language": "en"})
     data = r.json()
     return data.get("translated_text") or data.get("translation") or data.get("output") or ""
 
@@ -217,5 +215,5 @@ def translate_to_english(text: str, enabled: bool = True, declared: Optional[str
         return TranslationResult(lang, "\n".join(parts), "translated",
                                  f"{how}: {label}; translated with {s.TRANSLATOR_PROVIDER} in {len(parts)} piece(s).")
     except Exception as exc:  # keep the original rather than inventing a translation
-        return TranslationResult(lang, text, "not_translated",
+        return TranslationResult(lang, text, "failed",
                                  f"{how}: {label}. Translator failed ({type(exc).__name__}); original text kept.")

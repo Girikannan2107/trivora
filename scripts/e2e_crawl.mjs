@@ -15,10 +15,10 @@ const results = [];
 const ok = (name, cond, detail = "") => { results.push({ name, ok: !!cond, detail }); console.log(`${cond ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); };
 
 const EXPECT = {
-  founder: { home: "/dashboard", tabs: 11, admin: false, manage: false },
-  mentor: { home: "/dashboard", tabs: 11, admin: false, manage: false },
-  manager: { home: "/dashboard", tabs: 13, admin: false, manage: true },
-  admin: { home: "/admin/engines", tabs: 19, admin: true, manage: true },
+  founder: { home: "/dashboard", tabs: 9, admin: false, manage: false },
+  mentor: { home: "/dashboard", tabs: 9, admin: false, manage: false },
+  manager: { home: "/dashboard", tabs: 11, admin: false, manage: true },
+  admin: { home: "/admin/engines", tabs: 17, admin: true, manage: true },
 };
 
 async function signIn(page, user) {
@@ -208,7 +208,8 @@ async function adminChecks(browser) {
   ok("experiments: two runs compared", (await page.locator("[role=dialog]").innerText()).includes("chunks"));
   await page.keyboard.press("Escape");
   await activeTab(page).locator("button", { hasText: "Test connection" }).click();
-  await activeTab(page).locator("text=Runs recorded in Echo's database").last().waitFor();
+  // local-only answers "Runs recorded in Echo's database"; with MLFLOW_TRACKING_URI set, the server answers
+  await activeTab(page).locator("text=/Runs recorded in Echo's database|MLflow at .* answered/").last().waitFor();
   ok("experiments: mirror connection test answers", true);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-experiments.png` });
   await page.goto(BASE + "/admin/runs");
