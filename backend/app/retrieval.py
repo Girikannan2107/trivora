@@ -114,8 +114,12 @@ def _data_version() -> Tuple:
                          sq(db.select(db.func.count()).select_from(db.edges)).label("e"),
                          sq(db.select(db.func.count()).select_from(db.documents)).label("d"),
                          sq(db.select(db.func.max(db.revisions.c.at))).label("r"),
-                         sq(db.select(db.func.max(db.documents.c.created_at))).label("t")))
-    return (int(r["c"] or 0), int(r["e"] or 0), int(r["d"] or 0), r["r"], r["t"], Embedder().signature)
+                         sq(db.select(db.func.max(db.documents.c.created_at))).label("t"),
+                         # a visibility change alters no count, so key on its audit entry: every instance sees it
+                         sq(db.select(db.func.max(db.audit.c.seq)).where(
+                             db.audit.c.action == "document.visibility")).label("v")))
+    return (int(r["c"] or 0), int(r["e"] or 0), int(r["d"] or 0), r["r"], r["t"], int(r["v"] or 0),
+            Embedder().signature)
 
 
 def build_index(scope: access.Scope) -> Index:
