@@ -86,11 +86,58 @@ def parse_file(filename: str, data: bytes) -> Parsed:
     return Parsed(text, "md" if ext in (".md", ".markdown") else ("transcript" if _looks_meeting(text) else "txt"))
 
 
+_COLS = re.compile(r"\S(?: ?\S)*")  # a cell: words separated by single spaces
+
+
+def _pdf_structure(raw: str) -> str:
+    """Give PDF text the structure a DOCX already has. pypdf's layout mode keeps table rows on one
+    line and blank lines between blocks; from that: table rows become "| a | b |" lines, a short
+    line alone at the top of a block becomes a "## heading", and lines that wrapped in the middle of
+    a sentence are joined again (otherwise the sentence is cut in two and its second half is lost)."""
+    blocks, cur = [], []
+    for line in raw.splitlines():
+        if line.strip():
+            cur.append(line.rstrip())
+        elif cur:
+            blocks.append(cur)
+            cur = []
+    if cur:
+        blocks.append(cur)
+    out: List[str] = []
+    for block in blocks:
+        rows = [ln for ln in block if re.search(r"\S {3,}\S.* {3,}\S|\S {3,}\S", ln.strip())]
+        if len(rows) >= 2 and len(rows) == len(block):  # a table: every line has column gaps
+            out.append("\n".join("| " + " | ".join(_COLS.findall(ln.strip())) + " |" for ln in block))
+            continue
+        lines = [re.sub(r"\s{2,}", " ", ln.strip()) for ln in block]
+        first = lines[0]
+        if (len(lines) > 1 and len(first.split()) <= 6 and len(first) <= 60 and not re.search(r"[.,:;!?]$", first)
+                and first[:1].isupper() and len(lines[1].split()) >= 4):
+            out.append("## " + first)
+            lines = lines[1:]
+        para: List[str] = []
+        for ln in lines:
+            new_item = re.match(r"^(?:[-*•]|\d+[.)])\s", ln) or re.match(r"^[A-Z][\w .'-]{0,40}:\s", ln)
+            if para and not new_item and not re.search(r"[.!?:]$", para[-1]):
+                para[-1] += " " + ln
+            else:
+                para.append(ln)
+        out.append("\n".join(para))
+    return "\n\n".join(out)
+
+
+def _pdf_page(page) -> str:
+    try:
+        return _pdf_structure(page.extract_text(extraction_mode="layout") or "")
+    except Exception:  # noqa: BLE001 — an unusual PDF: fall back to plain extraction
+        return (page.extract_text() or "").strip()
+
+
 def _pdf(data: bytes) -> Parsed:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(data))
-    pages = [(i + 1, (p.extract_text() or "").strip()) for i, p in enumerate(reader.pages)]
+    pages = [(i + 1, _pdf_page(p).strip()) for i, p in enumerate(reader.pages)]
     text = "\n\n".join(t for _, t in pages if t)
     if len(text) < 35 * max(len(pages), 1):
         raise ParseError("This PDF has almost no text layer (a scan). It needs OCR, which this deployment does not run.")

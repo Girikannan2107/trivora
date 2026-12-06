@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ArrowRight, CalendarClock, GitMerge, History, Scale } from "lucide-react";
 import { api } from "../api";
 import { useNav } from "../App";
@@ -7,6 +7,8 @@ import { Card, Chip, cx, Drawer, Empty, ErrorBox, fmtDate, KindChip, KIND, Loadi
 export function Timeline() {
   const { query, go, user } = useNav();
   const [startup, setStartup] = useState(query.get("startup") || "");
+  const qStartup = query.get("startup");
+  useEffect(() => { if (qStartup !== null) setStartup(qStartup); }, [qStartup]);
   const [kind, setKind] = useState("");
   const [asOf, setAsOf] = useState("");
   const startups = useAsync(() => api.get("/api/startups"), []);

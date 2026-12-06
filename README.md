@@ -32,6 +32,12 @@ Echo reads those documents and keeps:
 | 🚌 | **Bus factor (F3)**: who still knows each system or policy. A person counts as departed only when a document says so | Bus Factor |
 | 📋 | **Action extractor (F4)**: on upload, extracts actions with a named owner and a due date (relative dates use the document's date), and flags actions that a later document shows were missed | Library |
 | ⏪ | **Project replay (F5)**: a project's decisions, rollouts, blockers and reversals in order, plus the state on any date | Project Replay |
+| 📖 | **Automatic wiki**: a page for every person, team, system and policy named in documents you can read, with its decisions, rules, risks and lessons, the documents behind them and related pages. Managers add notes with revisions and rollback | Wiki |
+| ❓ | **FAQ base**: answers the programme team writes once; Ask Echo shows a matching entry beside its own answer. A manager can save an answer as an entry, which is never more visible than its sources | FAQ, Ask Echo |
+| 🌿 | **Fork and rewind a chat**: continue a copy of a conversation from any answer, or go back to a question, change it and ask again. The original stays | Ask Echo |
+| 🗂️ | **Task queue and processing timeline**: documents waiting, running, stuck (no progress for 2 minutes) or failed, with retry; each document shows its parse → translate → chunk → … steps | Task Queue, Library |
+| 🧪 | **Experiments (MLflow model)**: every pipeline, answer, discovery and evaluation is a run with params and metrics; metric charts over time, run comparison, and an optional mirror to DagsHub, Databricks or any MLflow server | Admin → Experiments |
+| 🇮🇳 | **22 Indian languages**: the interface in English and the 22 scheduled languages (machine-quality drafts for native review); documents in any of the 22 are detected, and translated to English for search when a translator key is set | everywhere, Library |
 | 🛠️ | **Knowledge-base operations**: hybrid search, chunk viewing and editing with revisions, reprocessing, re-embedding, role-based access, a hash-chained audit log, run tracking and evaluation | Library, Admin |
 
 ## Screens
@@ -49,10 +55,21 @@ Echo reads those documents and keeps:
 | <img src="docs/images/f1-f2-draft-radar.png" alt="Draft radar with a déjà-vu alert and a guardrail warning" /> | <img src="docs/images/f5-project-replay.png" alt="Project replay with a snapshot date" /> |
 | **Bus Factor (F3)** | **Action extractor in the Library (F4)** |
 | <img src="docs/images/f3-bus-factor.png" alt="Bus factor table" /> | <img src="docs/images/f4-claims-report.png" alt="Claims and actions extracted from a document" /> |
-| **Admin · Engines** | **Admin · Flow Track (runs)** |
-| <img src="docs/images/admin-engines.png" alt="Engines page" /> | <img src="docs/images/admin-flowtrack.png" alt="Flow track page" /> |
+| **Wiki** | **Interface in Tamil (one of 22 languages)** |
+| <img src="docs/images/wiki.png" alt="Automatic wiki page for a team" /> | <img src="docs/images/language-tamil.png" alt="Echo with its interface in Tamil" /> |
+| **FAQ** | **Task Queue** |
+| <img src="docs/images/faq.png" alt="FAQ base" /> | <img src="docs/images/tasks.png" alt="Processing task queue" /> |
+| **Admin · Engines** | **Admin · Experiments (MLflow model)** |
+| <img src="docs/images/admin-engines.png" alt="Engines page" /> | <img src="docs/images/admin-experiments.png" alt="Experiments page with a metric chart" /> |
 | **Admin · Users & Access** | **Admin · Audit Log** |
 | <img src="docs/images/admin-users.png" alt="Users page" /> | <img src="docs/images/admin-audit.png" alt="Audit log page" /> |
+
+## Working in Echo
+
+* **Tabs keep their place.** Every tab you open stays alive: its filters, answers, open document and scroll position are there when you come back, and each tab has its own URL.
+* **Everything stays in step.** A change anywhere (an upload, a review decision, a FAQ edit) refreshes the tabs on screen, and the other Echo tabs in your browser. Data is cached for the browser tab, so a reload shows the last view at once and refreshes it in the background.
+* **The sidebar hides** with the button at the top left or the <kbd>[</kbd> key, and can also shrink to icons. The choice and the interface language are kept in cookies (`echo_sidebar`, `echo_lang`): preferences only, no personal data.
+* **Each role sees its own tabs.** Founders and mentors: workspace and explore. Programme managers: plus the Review Inbox and Task Queue. Admins: plus administration. A link to a tab you cannot open says so. A link opened before signing in comes back after sign-in.
 
 ## Architecture
 
@@ -60,7 +77,7 @@ Echo reads those documents and keeps:
 
 * **Everything on Vercel**: the React + Vite + Tailwind web app is served by Vercel's CDN, and every `/api/*` request runs the FastAPI app (`backend/app`) inside one Python function (`api/index.py`). Same domain, so no CORS and no proxy; the session is an HttpOnly, `Secure` cookie.
 * **Data in Postgres**: Supabase or Neon, in `us-east-1` next to Vercel's `iad1`. The SAMPLE data loads in resumable slices with database locks, so it fits within Vercel's function time limit even when several functions cold-start at once. SQLite is used for local runs.
-* **Run tracking**: every pipeline, query and evaluation is a run in Echo's own database (Admin → Flow Track), optionally mirrored to an MLflow server.
+* **Run tracking**: every pipeline, query and evaluation is a run in Echo's own database (Admin → Experiments), optionally mirrored to an MLflow server.
 * **Models are optional**: Gemma for extraction, judging and answers, Gemini embeddings, Sarvam translation for Indian languages. Each model reply is validated, and each feature has a heuristic fallback, so the whole product runs, and is evaluated, with no keys at all.
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For how F1–F5 were added without changing the existing features, step by step, see [docs/FEATURES_F1_F5.md](docs/FEATURES_F1_F5.md).
@@ -75,7 +92,7 @@ upload ─► parse ─► translate ─► chunk ─► embed ─► extract un
                       kept)                                 with why / who       Inbox                                           owner + mentors
 ```
 
-Every step is recorded as a run with timings and counts (Admin → Flow Track), and mirrored to MLflow when configured.
+Every step is recorded as a run with timings and counts (Admin → Experiments), and mirrored to MLflow when configured.
 
 ### How a question is answered
 
@@ -154,7 +171,8 @@ backend/app/        FastAPI app: access (visibility), pipeline, retrieval, ask, 
 backend/tests/      API, permission and LLM-path tests (pytest)
 frontend/           React web app (Vite, Tailwind, lucide icons)
 api/index.py        Vercel Python function: runs the whole API
-scripts/            manual_edge_cases.py (the hand-run test behind docs/SAMPLE_REPORT.md)
+scripts/            e2e_crawl.mjs (browser test of every tab for every role), manual_edge_cases.py,
+                    the SAMPLE report PDFs and their analysis
 data/sample/        SAMPLE dataset: 31 documents, 5 startups, users, expected results
 eval/               evaluation questions and discovery cases
 docs/               architecture, decisions, progress, evaluation report, images
@@ -163,6 +181,6 @@ docs/               architecture, decisions, progress, evaluation report, images
 ## Credits and disclosures
 
 * The retrieval graph follows the idea of **HippoRAG** (phrase graph + Personalized PageRank).
-* The knowledge-base operations follow the feature set of **WeKnora**: hybrid search, chunk editing, pipeline stages and RBAC.
+* The knowledge-base operations follow the feature set of **WeKnora**: hybrid search, chunk editing, pipeline stages and RBAC, and, since v3.1, the ideas of an automatic wiki, a parsing timeline with a task queue, a FAQ base and chat forking.
 
 Both are re-implemented here: no code was copied. See [DISCLOSURES.md](DISCLOSURES.md) for this and for AI assistance.

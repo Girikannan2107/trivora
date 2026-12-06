@@ -18,9 +18,9 @@ export function Dashboard() {
           <button className="btn btn-primary" onClick={() => go("/ask")}><MessageSquareText size={16} />Ask Echo</button></>} />
 
       {data.review && data.review.total > 0 && (
-        <button onClick={() => go("/review")} className="w-full mb-4 rounded-xl border border-[#d6dbff] bg-lav px-4 py-3 flex items-center gap-3 text-left hover:border-brand">
+        <button onClick={() => go("/review")} className="w-full mb-4 rounded-xl border border-[#BFDBFE] bg-lav px-4 py-3 flex items-center gap-3 text-left hover:border-brand">
           <Inbox size={18} className="text-brand" />
-          <span className="flex-1 text-[13.5px] text-[#2f3cab]"><b>{data.review.total}</b> proposals wait for your review —
+          <span className="flex-1 text-[13.5px] text-[#1D4ED8]"><b>{data.review.total}</b> proposals wait for your review —
             {" "}{data.review.supersede} supersede · {data.review.contradiction} contradiction · {data.review.cemetery} cemetery · {data.review.lesson} lesson · {data.review.verify} to verify</span>
           <span className="text-brand text-[13px] font-medium">Open inbox →</span>
         </button>

@@ -1,0 +1,697 @@
+{
+  "reports": [
+    {
+      "file": "r01-agrosense-monthly-update-nov-2026.pdf",
+      "tests": "Forgotten Knowledge: a new problem with the same mechanism as VitalLink's solved telemetry gap",
+      "expect": {
+        "discovery_match": "vitallink-04-field-report-telemetry-fix.docx",
+        "unit_kinds": [
+          "issue"
+        ]
+      },
+      "upload_status": 200,
+      "ingest_ms": 368,
+      "stage": "Ready",
+      "template": "report",
+      "chunks": 4,
+      "units": [
+        {
+          "kind": "fact",
+          "statement": "Soil moisture readings now reach 140 farms across Tiruvallur district.",
+          "confidence": 0.75
+        },
+        {
+          "kind": "issue",
+          "statement": "Our soil sensor nodes go silent every night between 1 am and 4 am. The LoRa gateways stop forwarding data when the cellular modem drops its connection, and the readings from those hours are lost. Farmers see gaps in the morning chart.",
+          "confidence": 0.82
+        },
+        {
+          "kind": "fact",
+          "statement": "We are considering a nightly reboot of the gateways. We have not found the root cause yet.",
+          "confidence": 0.8
+        }
+      ],
+      "claims": [
+        {
+          "kind": "root_cause",
+          "claim": "Root cause: Our soil sensor nodes go silent every night between 1 am and 4 am. The LoRa gateways stop forwarding data when the cellular modem drops its connection, and the readings from those hours are lost. Farmers see gaps in the morning chart.",
+          "confidence": 0.82,
+          "implicit": false
+        }
+      ],
+      "f4_warnings": [],
+      "e3_proposals": [],
+      "review_items": [],
+      "discoveries": [
+        {
+          "verdict": "not_applicable",
+          "score": 0.0377,
+          "category": "recurring_problem",
+          "reason": "",
+          "item_document": "r05-vitallink-gateway-incident-report.pdf",
+          "matched": "AgroSense — monthly update, November 2026",
+          "matched_startup": "AgroSense"
+        },
+        {
+          "verdict": "not_applicable",
+          "score": 0.0228,
+          "category": "past_solution",
+          "reason": "",
+          "item_document": "r01-agrosense-monthly-update-nov-2026.pdf",
+          "matched": "LearnLoop engagement report — connectivity drops in the evening",
+          "matched_startup": "LearnLoop"
+        },
+        {
+          "verdict": "applicable",
+          "score": 0.0279,
+          "category": "past_solution",
+          "reason": "",
+          "item_document": "r01-agrosense-monthly-update-nov-2026.pdf",
+          "matched": "Field report: vitals telemetry dropouts at night — root cause and fix",
+          "matched_startup": "VitalLink"
+        }
+      ],
+      "cemetery": [],
+      "ask": {
+        "user": "founder",
+        "q": "How can AgroSense stop soil sensor nodes going silent at night?",
+        "ms": 59,
+        "answer": "Problem — AgroSense (2026-11-28): Our soil sensor nodes go silent every night between 1 am and 4 am. The LoRa gateways stop forwarding data when the cellular modem drops its connection, and the readings from those hours are lost. Farmers see gaps in the morning chart. [1]\n\nAgroSense (2026-02-05): Soil moisture and temperature sensor nodes for smallholder farms. [2]",
+        "insufficient": null,
+        "citations": [
+          "AgroSense — monthly update, November 2026",
+          "AgroSense — Cohort 5 onboarding brief"
+        ],
+        "cited_expected": true,
+        "answer_has": null
+      }
+    },
+    {
+      "file": "r02-paykirana-board-note-dec-2026.pdf",
+      "tests": "Supersession: a new decision that replaces an earlier decision (CrediLink, April 2026)",
+      "expect": {
+        "proposal_kind": "supersede",
+        "unit_kinds": [
+          "decision"
+        ]
+      },
+      "upload_status": 200,
+      "ingest_ms": 106,
+      "stage": "Ready",
+      "template": "report",
+      "chunks": 4,
+      "units": [
+        {
+          "kind": "decision",
+          "statement": "We are switching our credit lines from CrediLink back to Northbank's new lending API. This replaces the April 2026 decision to use CrediLink.",
+          "confidence": 0.82
+        }
+      ],
+      "claims": [
+        {
+          "kind": "decision",
+          "claim": "Decision: We are switching our credit lines from CrediLink back to Northbank's new lending API. This replaces the April 2026 decision to use CrediLink. (effective 2026-12-02)",
+          "confidence": 0.82,
+          "implicit": false
+        }
+      ],
+      "f4_warnings": [],
+      "e3_proposals": [
+        {
+          "kind": "supersede",
+          "state": "open",
+          "reasoning": "The newer decision says “replaces” and concerns Credilink, Northbank; the older decision is about Credilink, Northbank too.",
+          "ref": "R-0008"
+        }
+      ],
+      "review_items": [
+        {
+          "kind": "supersede",
+          "reasoning": "The newer decision says “replaces” and concerns Credilink, Northbank; the older decision is about Credilink, Northbank too."
+        }
+      ],
+      "discoveries": [],
+      "cemetery": [],
+      "ask": {
+        "user": "kavitha",
+        "q": "Which credit line provider does PayKirana use now?",
+        "ms": 68,
+        "answer": "Decision — PayKirana (2026-01-22): We will offer credit lines to kirana stores through Northbank's partner lending API. [3] Why: Northbank already lends to small merchants, and its API means we do not need our own NBFC licence. [6] (Later superseded — see below.)\n\nPayKirana (2026-01-22): A UPI credit line aggregator. [1]\n\nNote: the earlier decision (“We will offer credit lines to kirana stores through Northbank's partner lending API.”) was superseded on 2026-04-09: We are switching from Northbank's lending API to CrediLink, a UPI credit line aggregator. This replaces the January decision to integrate with Northbank. [7]",
+        "insufficient": null,
+        "citations": [
+          "PayKirana — decision record: credit lines through Northbank's API",
+          "PayKirana — decision record: credit lines through Northbank's API",
+          "PayKirana — decision record: credit lines through Northbank's API",
+          "PayKirana — board note: switch to a UPI credit aggregator"
+        ],
+        "cited_expected": false,
+        "answer_has": null
+      },
+      "ask_after_confirm": {
+        "confirm_status": 200,
+        "answer": "Decision — PayKirana (2026-01-22): We will offer credit lines to kirana stores through Northbank's partner lending API. [3] Why: Northbank already lends to small merchants, and its API means we do not need our own NBFC licence. [8] (Later superseded — see below.)\n\nPayKirana (2026-01-22): A UPI credit line aggregator. [1]\n\nPayKirana (2026-04-09): We are switching from Northbank's lending API to CrediLink, a UPI credit line aggregator. [5]\n\nNote: the earlier decision (“We will offer credit lines to kirana stores through Northbank's partner lending API.”) was superseded on 2026-04-09 by the decision above. [5]\n\nNote: the earlier decision (“We are switching from Northbank's lending API to CrediLink, a UPI credit line aggregato…”) was superseded on 2026-12-02: We are switching our credit lines from CrediLink back to Northbank's new lending API. This replaces the April 2026 decision to use CrediLink. [7]",
+        "citations": [
+          "PayKirana — decision record: credit lines through Northbank's API",
+          "PayKirana — decision record: credit lines through Northbank's API",
+          "PayKirana — board note: switch to a UPI credit aggregator",
+          "PayKirana — board note: move credit lines to Northbank's new API",
+          "PayKirana — decision record: credit lines through Northbank's API"
+        ],
+        "cited_expected": true
+      }
+    },
+    {
+      "file": "r03-hub-seed-fund-limit-revision.pdf",
+      "tests": "Implicit rule change: a new value for the founder approval limit (was INR 20,000) without citing it",
+      "expect": {
+        "claim_kind": "rule",
+        "supersedes_value": "20,000"
+      },
+      "upload_status": 200,
+      "ingest_ms": 85,
+      "stage": "Ready",
+      "template": "report",
+      "chunks": 3,
+      "units": [
+        {
+          "kind": "change",
+          "statement": "From 1 January 2027 founders may approve seed-fund purchases up to INR 30,000 without the programme manager. Purchases above that need two signatures.",
+          "confidence": 0.82
+        }
+      ],
+      "claims": [
+        {
+          "kind": "rule",
+          "claim": "Rule: From 1 January 2027 founders may approve seed-fund purchases up to INR 30,000 without the programme manager. Purchases above that need two signatures. (effective 2027-01-01) Supersedes “from 1 November 2026, founders may approve seed-fund purchases only up to INR 20,000 without the programme manager's sig” (hub-06-finance-review-chat-export.txt, 2026-10-27) — implicit supersession.",
+          "confidence": 0.88,
+          "implicit": true
+        },
+        {
+          "kind": "rule",
+          "claim": "Rule: From 1 January 2027 founders may approve seed-fund purchases up to INR 30,000 without the programme manager. (effective 2027-01-01)",
+          "confidence": 0.85,
+          "implicit": false
+        }
+      ],
+      "f4_warnings": [],
+      "e3_proposals": [
+        {
+          "kind": "contradiction",
+          "state": "open",
+          "reasoning": "The records disagree — the: 30000 vs 20000.",
+          "ref": "R-0009"
+        }
+      ],
+      "review_items": [
+        {
+          "kind": "contradiction",
+          "reasoning": "The records disagree — the: 30000 vs 20000."
+        }
+      ],
+      "discoveries": [],
+      "cemetery": [],
+      "ask": {
+        "user": "founder",
+        "q": "Up to what amount can founders approve seed-fund purchases?",
+        "ms": 23,
+        "answer": "Change — Hub (2026-11-30): From 1 January 2027 founders may approve seed-fund purchases up to INR 30,000 without the programme manager. Purchases above that need two signatures. [1]\n\nDecision — Hub (2026-10-27): from 1 November 2026, founders may approve seed-fund purchases only up to INR 20,000 without the programme manager's sign-off. [3]\n\nHub (2026-01-12): Founders may approve seed-fund purchases up to INR 50,000 without the programme manager's sign-off. [2]",
+        "insufficient": null,
+        "citations": [
+          "Hub — seed fund approval limit, revision for 2027",
+          "Seed fund spending policy SF-12",
+          "Finance review — chat export"
+        ],
+        "cited_expected": true,
+        "answer_has": null
+      }
+    },
+    {
+      "file": "r04-learnloop-parent-nudges-retrospective.pdf",
+      "tests": "Knowledge Cemetery: a stopped feature with its reason, what worked and lessons",
+      "expect": {
+        "cemetery": true,
+        "unit_kinds": [
+          "stop",
+          "lesson"
+        ]
+      },
+      "upload_status": 200,
+      "ingest_ms": 164,
+      "stage": "Ready",
+      "template": "report",
+      "chunks": 6,
+      "units": [
+        {
+          "kind": "stop",
+          "statement": "Stopped. The parent WhatsApp nudges were discontinued in November 2026.",
+          "confidence": 0.85
+        },
+        {
+          "kind": "fact",
+          "statement": "The weekly progress card sent by teachers was read by 70% of parents.",
+          "confidence": 0.75
+        },
+        {
+          "kind": "lesson",
+          "statement": "Ask teachers, not the app, to contact parents.",
+          "confidence": 0.8
+        },
+        {
+          "kind": "lesson",
+          "statement": "Send weekly, not daily.",
+          "confidence": 0.8
+        }
+      ],
+      "claims": [
+        {
+          "kind": "decision",
+          "claim": "Decision: Stopped. The parent WhatsApp nudges were discontinued in November 2026. (effective 2026-11-18)",
+          "confidence": 0.85,
+          "implicit": false
+        },
+        {
+          "kind": "lesson",
+          "claim": "Lesson: Ask teachers, not the app, to contact parents.",
+          "confidence": 0.8,
+          "implicit": false
+        },
+        {
+          "kind": "lesson",
+          "claim": "Lesson: Send weekly, not daily.",
+          "confidence": 0.8,
+          "implicit": false
+        }
+      ],
+      "f4_warnings": [],
+      "e3_proposals": [],
+      "review_items": [
+        {
+          "kind": "cemetery",
+          "reasoning": "“LearnLoop — parent WhatsApp nudges: retrospective” says: Stopped. The parent WhatsApp nudges were discontinued in November 2026. Reason category: other."
+        }
+      ],
+      "discoveries": [],
+      "cemetery": [
+        {
+          "title": "Parent WhatsApp nudges",
+          "reason": "other",
+          "status": "discontinued"
+        }
+      ],
+      "ask": {
+        "user": "mentor",
+        "q": "Why did LearnLoop stop the parent WhatsApp nudges?",
+        "ms": 58,
+        "answer": "Stopped — LearnLoop (2026-11-18): Stopped. The parent WhatsApp nudges were discontinued in November 2026. [1] Why: Parents muted the group within two weeks and app opens fell back to the baseline. WhatsApp also flagged the number for bulk messaging. [3]\n\nLesson — LearnLoop (2026-11-18): Ask teachers, not the app, to contact parents. [5]",
+        "insufficient": null,
+        "citations": [
+          "LearnLoop — parent WhatsApp nudges: retrospective",
+          "LearnLoop — parent WhatsApp nudges: retrospective",
+          "LearnLoop — parent WhatsApp nudges: retrospective"
+        ],
+        "cited_expected": true,
+        "answer_has": null
+      }
+    },
+    {
+      "file": "r05-vitallink-gateway-incident-report.pdf",
+      "tests": "Action extractor (F4): actions with named owners and due dates, one relative ('by Friday')",
+      "expect": {
+        "actions": [
+          {
+            "owner": "Anand Rao",
+            "due": "2026-12-20"
+          },
+          {
+            "owner": "Vignesh Kumar",
+            "due": "2026-12-04"
+          }
+        ]
+      },
+      "upload_status": 200,
+      "ingest_ms": 257,
+      "stage": "Ready",
+      "template": "meeting",
+      "chunks": 4,
+      "units": [
+        {
+          "kind": "stop",
+          "statement": "Three clinic gateways in Kanchipuram shut down on 28 November 2026",
+          "confidence": 0.8
+        },
+        {
+          "kind": "issue",
+          "statement": "two more clinics use the same battery batch and may fail before the replacement.",
+          "confidence": 0.75
+        }
+      ],
+      "claims": [
+        {
+          "kind": "decision",
+          "claim": "Decision: Three clinic gateways in Kanchipuram shut down on 28 November 2026 (effective 2026-11-28)",
+          "confidence": 0.8,
+          "implicit": false
+        },
+        {
+          "kind": "root_cause",
+          "claim": "Root cause: two more clinics use the same battery batch and may fail before the replacement.",
+          "confidence": 0.75,
+          "implicit": false
+        },
+        {
+          "kind": "action",
+          "claim": "Action: replace the gateway batteries at all three clinics by 20 December 2026. — owner: Anand Rao; due: 2026-12-20; status: open",
+          "confidence": 0.9,
+          "implicit": false
+        },
+        {
+          "kind": "action",
+          "claim": "Action: send the battery temperature log to the supplier by Friday. — owner: Vignesh Kumar; due: 2026-12-04; status: open",
+          "confidence": 0.9,
+          "implicit": false
+        }
+      ],
+      "f4_warnings": [],
+      "e3_proposals": [],
+      "review_items": [
+        {
+          "kind": "cemetery",
+          "reasoning": "“VitalLink — incident report: clinic gateway battery failures” says: Three clinic gateways in Kanchipuram shut down on 28 November 2026 Reason category: other."
+        }
+      ],
+      "discoveries": [
+        {
+          "verdict": "not_applicable",
+          "score": 0.0207,
+          "category": "past_solution",
+          "reason": "",
+          "item_document": "r05-vitallink-gateway-incident-report.pdf",
+          "matched": "LearnLoop engagement report — connectivity drops in the evening",
+          "matched_startup": "LearnLoop"
+        },
+        {
+          "verdict": "not_applicable",
+          "score": 0.0377,
+          "category": "recurring_problem",
+          "reason": "",
+          "item_document": "r05-vitallink-gateway-incident-report.pdf",
+          "matched": "AgroSense — monthly update, November 2026",
+          "matched_startup": "AgroSense"
+        }
+      ],
+      "cemetery": [
+        {
+          "title": "VitalLink",
+          "reason": "other",
+          "status": "discontinued"
+        }
+      ],
+      "ask": {
+        "user": "vitallink",
+        "q": "Who is replacing the gateway batteries and by when?",
+        "ms": 43,
+        "answer": "Stopped — VitalLink (2026-11-28): Three clinic gateways in Kanchipuram shut down on 28 November 2026. [2] Why: their backup batteries had swollen in the heat.\n\nVitalLink (2026-12-01): Action: Anand Rao to replace the gateway batteries at all three clinics by 20 December 2026. [1]",
+        "insufficient": null,
+        "citations": [
+          "VitalLink — incident report: clinic gateway battery failures",
+          "VitalLink — incident report: clinic gateway battery failures"
+        ],
+        "cited_expected": true,
+        "answer_has": null
+      }
+    },
+    {
+      "file": "r06-greenhaul-ops-handover-report.pdf",
+      "tests": "Bus factor (F3): a departure and a single remaining maintainer",
+      "expect": {
+        "departed": "Sanjay Pillai",
+        "maintainer": "Leela Menon"
+      },
+      "upload_status": 200,
+      "ingest_ms": 108,
+      "stage": "Ready",
+      "template": "report",
+      "chunks": 3,
+      "units": [],
+      "claims": [],
+      "f4_warnings": [],
+      "e3_proposals": [],
+      "review_items": [],
+      "discoveries": [],
+      "cemetery": [],
+      "busfactor": [
+        {
+          "unit": "depot charging schedule",
+          "risk": "HIGH",
+          "bus_factor": 1,
+          "active_people": [
+            "Leela Menon"
+          ],
+          "departed_people": [],
+          "dependent_projects": []
+        }
+      ],
+      "departure_recorded": true,
+      "ask": {
+        "user": "kavitha",
+        "q": "Who maintains GreenHaul's depot charging schedule now?",
+        "ms": 30,
+        "answer": "GreenHaul (2026-11-25): Leela Menon maintains the depot charging schedule from now on. [1]\n\nGreenHaul (2026-11-25): The GreenHaul route planner relies on the depot charging schedule. [2]",
+        "insufficient": null,
+        "citations": [
+          "GreenHaul — operations handover report",
+          "GreenHaul — operations handover report"
+        ],
+        "cited_expected": true,
+        "answer_has": null
+      }
+    },
+    {
+      "file": "r07-agrosense-private-investor-note.pdf",
+      "tests": "Access control: a private note must not reach any other founder or mentor, through any feature",
+      "expect": {
+        "private_marker": "Kestrel Ventures",
+        "may_read": [
+          "founder",
+          "manager",
+          "admin"
+        ]
+      },
+      "upload_status": 200,
+      "ingest_ms": 84,
+      "stage": "Ready",
+      "template": "report",
+      "chunks": 2,
+      "units": [],
+      "claims": [],
+      "f4_warnings": [],
+      "e3_proposals": [],
+      "review_items": [],
+      "discoveries": [],
+      "cemetery": []
+    },
+    {
+      "file": "r08-hub-risk-register-q4-2026.pdf",
+      "tests": "Risks as claims, from a table (PDF table text is flattened by the parser)",
+      "expect": {
+        "claim_kind": "risk",
+        "min_risks": 3
+      },
+      "upload_status": 200,
+      "ingest_ms": 111,
+      "stage": "Ready",
+      "template": "meeting",
+      "chunks": 2,
+      "units": [],
+      "claims": [
+        {
+          "kind": "risk",
+          "claim": "Risk: the maker lab's only 3D printer has no service contract after December 2026.",
+          "confidence": 0.8,
+          "implicit": false
+        },
+        {
+          "kind": "risk",
+          "claim": "Risk: two of five Cohort 5 startups depend on one mentor for hardware reviews.",
+          "confidence": 0.8,
+          "implicit": false
+        },
+        {
+          "kind": "risk",
+          "claim": "Risk: the demo day venue booking is not confirmed.",
+          "confidence": 0.8,
+          "implicit": false
+        }
+      ],
+      "f4_warnings": [],
+      "e3_proposals": [],
+      "review_items": [],
+      "discoveries": [],
+      "cemetery": [],
+      "ask": {
+        "user": "mentor",
+        "q": "What are the hub's main risks this quarter?",
+        "ms": 22,
+        "answer": "I don't have enough evidence in the documents you can access to answer that. Try naming the startup, the decision or the problem, or upload the document that records it.",
+        "insufficient": null,
+        "citations": [],
+        "cited_expected": false,
+        "answer_has": null
+      }
+    },
+    {
+      "file": "r09-paykirana-quarterly-narrative.pdf",
+      "tests": "Hard case: a decision written as prose, with no cue words and an implicit reference",
+      "expect": {
+        "known_limit": "no decision expected to be extracted (no cue words)"
+      },
+      "upload_status": 200,
+      "ingest_ms": 90,
+      "stage": "Ready",
+      "template": "general",
+      "chunks": 1,
+      "units": [
+        {
+          "kind": "fact",
+          "statement": "Store count grew to 410 kirana stores and repeat use stayed above 60%.",
+          "confidence": 0.75
+        }
+      ],
+      "claims": [],
+      "f4_warnings": [],
+      "e3_proposals": [],
+      "review_items": [],
+      "discoveries": [],
+      "cemetery": [],
+      "ask": {
+        "user": "paykirana",
+        "q": "What did PayKirana conclude about the Coimbatore expansion?",
+        "ms": 43,
+        "answer": "PayKirana (2026-11-15): The quarter was mostly about the Coimbatore question. [1]\n\nPayKirana (2026-03-03): Confirming the pilot plan: we will onboard 120 kirana stores in Coimbatore, and the pilot launch date is 15 May 2026. [2]\n\nPayKirana (2026-03-10): Pilot: 80 kirana stores in Coimbatore, with the pilot launch planned for 1 June 2026. [3]",
+        "insufficient": null,
+        "citations": [
+          "PayKirana — quarterly report (narrative)",
+          "Email: pilot plan for Coimbatore",
+          "PayKirana — March 2026 update"
+        ],
+        "cited_expected": true,
+        "answer_has": null
+      }
+    },
+    {
+      "file": "r10-greenhaul-fleet-metrics-oct-2026.pdf",
+      "tests": "Numbers in a table: can Ask answer a figure that appears only in a table cell?",
+      "expect": {
+        "answer_contains": "1,240"
+      },
+      "upload_status": 200,
+      "ingest_ms": 89,
+      "stage": "Ready",
+      "template": "report",
+      "chunks": 2,
+      "units": [],
+      "claims": [],
+      "f4_warnings": [],
+      "e3_proposals": [],
+      "review_items": [],
+      "discoveries": [],
+      "cemetery": [],
+      "ask": {
+        "user": "manager",
+        "q": "How many deliveries did GreenHaul's e-vans make in October 2026?",
+        "ms": 45,
+        "answer": "Recorded — GreenHaul (2025-06-10): A pilot with 3 refrigerated e-vans in Tiruppur from August 2025, funded by a state innovation grant. Founder: Farhan Ali. Mentor: Kavitha Sundar. [5]\n\nGreenHaul (2025-06-10): GreenHaul runs electric cold-chain delivery for farm produce: refrigerated e-vans collect vegetables from farmer producer organisations (FPOs) and deliver them to city retailers. [4]\n\nGreenHaul (2026-11-05): | Metric | October 2026 | September 2026 | [1]",
+        "insufficient": null,
+        "citations": [
+          "GreenHaul — fleet metrics, October 2026",
+          "GreenHaul — Cohort 4 kickoff",
+          "GreenHaul — Cohort 4 kickoff"
+        ],
+        "cited_expected": true,
+        "answer_has": false
+      }
+    }
+  ],
+  "leak": {
+    "manager": {
+      "may_read": true,
+      "sees": true,
+      "leak": false,
+      "where": [
+        ".ask.answer: AgroSense (2026-11-20): Kestrel Ventures offered a term sheet at a pre-money valuation of INR 4.2 crore. [1]",
+        ".ask.citations[0].document_id: bd9e7840-c8e9-464a-8854-8099f8ef2e36",
+        ".ask.citations[0].title: AgroSense — investor conversation (private)",
+        ".ask.citations[0].text: Kestrel Ventures offered a term sheet at a pre-money valuation of INR 4.2 crore. We asked for two weeks to decide. Do no",
+        ".search.hits[0].document_id: bd9e7840-c8e9-464a-8854-8099f8ef2e36"
+      ]
+    },
+    "admin": {
+      "may_read": true,
+      "sees": true,
+      "leak": false,
+      "where": [
+        ".ask.answer: AgroSense (2026-11-20): Kestrel Ventures offered a term sheet at a pre-money valuation of INR 4.2 crore. [1]",
+        ".ask.citations[0].document_id: bd9e7840-c8e9-464a-8854-8099f8ef2e36",
+        ".ask.citations[0].title: AgroSense — investor conversation (private)",
+        ".ask.citations[0].text: Kestrel Ventures offered a term sheet at a pre-money valuation of INR 4.2 crore. We asked for two weeks to decide. Do no",
+        ".search.hits[0].document_id: bd9e7840-c8e9-464a-8854-8099f8ef2e36"
+      ]
+    },
+    "mentor": {
+      "may_read": false,
+      "sees": false,
+      "leak": false,
+      "where": []
+    },
+    "kavitha": {
+      "may_read": false,
+      "sees": false,
+      "leak": false,
+      "where": []
+    },
+    "joel": {
+      "may_read": false,
+      "sees": false,
+      "leak": false,
+      "where": []
+    },
+    "founder": {
+      "may_read": true,
+      "sees": true,
+      "leak": false,
+      "where": [
+        ".ask.answer: AgroSense (2026-11-20): Kestrel Ventures offered a term sheet at a pre-money valuation of INR 4.2 crore. [1]",
+        ".ask.citations[0].document_id: bd9e7840-c8e9-464a-8854-8099f8ef2e36",
+        ".ask.citations[0].title: AgroSense — investor conversation (private)",
+        ".ask.citations[0].text: Kestrel Ventures offered a term sheet at a pre-money valuation of INR 4.2 crore. We asked for two weeks to decide. Do no",
+        ".search.hits[0].document_id: bd9e7840-c8e9-464a-8854-8099f8ef2e36"
+      ]
+    },
+    "paykirana": {
+      "may_read": false,
+      "sees": false,
+      "leak": false,
+      "where": []
+    },
+    "vitallink": {
+      "may_read": false,
+      "sees": false,
+      "leak": false,
+      "where": []
+    },
+    "learnloop": {
+      "may_read": false,
+      "sees": false,
+      "leak": false,
+      "where": []
+    },
+    "greenhaul": {
+      "may_read": false,
+      "sees": false,
+      "leak": false,
+      "where": []
+    }
+  },
+  "engines": "heuristic (no model keys)",
+  "dashboard_ms": 12
+}

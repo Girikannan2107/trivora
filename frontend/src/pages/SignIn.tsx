@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Eye, EyeOff, Lock, RefreshCw, ShieldCheck, User as UserIcon } from "lucide-react";
 import { api, ApiError, type User } from "../api";
 import { Logo } from "../ui";
+import { t, useLang } from "../i18n";
+import { LanguagePicker } from "../LanguagePicker";
 
 type Meta = { app: string; org: string; unit: string; version: string; demo_logins: { username: string; name: string; role: string; title: string }[];
   demo_password: string | null; ephemeral: boolean; lockout: string };
@@ -14,6 +16,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (u: User) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [metaError, setMetaError] = useState("");
+  useLang();
   const loadMeta = () => {
     setMetaError("");
     api.get<Meta>("/api/meta").then(setMeta).catch((e) =>
@@ -33,7 +36,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (u: User) => void }) {
 
   return (
     <div className="min-h-full grid lg:grid-cols-[1.05fr_1fr]">
-      <section className="hidden lg:flex flex-col justify-between bg-side text-white p-12 relative overflow-hidden">
+      <section className="hidden lg:flex flex-col justify-between bg-top text-white p-12 relative overflow-hidden border-r-4 border-amber">
         <div className="flex items-center gap-3"><Logo size={44} />
           <div><div className="text-[20px] font-semibold">Echo</div><div className="text-slate-400 text-[13px]">{meta?.org ?? "Incubation Hub"}</div></div>
         </div>
@@ -46,31 +49,32 @@ export function SignIn({ onSignedIn }: { onSignedIn: (u: User) => void }) {
           </p>
           <div className="grid grid-cols-2 gap-3 mt-8 text-[13px]">
             {["Ask Echo with sources", "Forgotten Knowledge Discovery", "Knowledge Cemetery", "Decision timeline"].map((t) => (
-              <div key={t} className="rounded-lg bg-white/5 border border-white/10 px-3 py-2.5">{t}</div>
+              <div key={t} className="rounded-[4px] bg-white/5 border border-white/10 px-3 py-2.5">{t}</div>
             ))}
           </div>
         </div>
         <div className="text-[12px] text-slate-500">{meta?.unit} · v{meta?.version}</div>
         <svg className="absolute -right-24 -bottom-24 opacity-10" width="420" height="420" viewBox="0 0 100 100" aria-hidden="true">
-          {[20, 32, 44].map((r) => <circle key={r} cx="50" cy="50" r={r} fill="none" stroke="#C7CCFF" strokeWidth="1.2" />)}
+          {[20, 32, 44].map((r) => <circle key={r} cx="50" cy="50" r={r} fill="none" stroke="#9FB3CF" strokeWidth="1.2" />)}
         </svg>
       </section>
 
-      <section className="flex items-center justify-center p-6">
+      <section className="flex items-center justify-center p-6 relative">
+        <div className="absolute top-4 right-4"><LanguagePicker /></div>
         <div className="w-full max-w-[420px]">
           <div className="lg:hidden flex items-center gap-3 mb-8"><Logo size={40} /><div className="text-[20px] font-semibold">Echo · Incubation Hub</div></div>
-          <h2 className="text-[24px] font-semibold">Sign in</h2>
+          <h2 className="text-[24px] font-semibold">{t("signin")}</h2>
           <p className="text-muted text-[14px] mt-1">Use the username and password from the incubation centre.</p>
           <form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <label className="block">
-              <span className="lbl">Username</span>
+              <span className="lbl">{t("username")}</span>
               <div className="relative mt-1">
                 <UserIcon size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
                 <input className="inp w-full h-11 pl-9" autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} required />
               </div>
             </label>
             <label className="block">
-              <span className="lbl">Password</span>
+              <span className="lbl">{t("password")}</span>
               <div className="relative mt-1">
                 <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
                 <input className="inp w-full h-11 pl-9 pr-10" type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
@@ -79,13 +83,13 @@ export function SignIn({ onSignedIn }: { onSignedIn: (u: User) => void }) {
                 </button>
               </div>
             </label>
-            {error && <div className="rounded-lg bg-critbg text-crit text-[13px] px-3 py-2" role="alert">{error}</div>}
-            <button className="btn btn-primary btn-lg w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+            {error && <div className="rounded-[4px] bg-critbg text-crit text-[13px] px-3 py-2" role="alert">{error}</div>}
+            <button className="btn btn-primary btn-lg w-full" disabled={busy}>{busy ? t("loading") : t("signin")}</button>
             <div className="flex items-center gap-1.5 text-[12px] text-faint"><ShieldCheck size={14} />{meta?.lockout ?? "Accounts lock after repeated failed attempts."}</div>
           </form>
 
           {metaError && (
-            <div className="mt-6 rounded-lg border border-warn/40 bg-warnbg px-3 py-2.5 text-[13px]" role="alert">
+            <div className="mt-6 rounded-[4px] border border-warn/40 bg-warnbg px-3 py-2.5 text-[13px]" role="alert">
               <div className="flex items-start gap-2 text-warn"><AlertTriangle size={16} className="shrink-0 mt-0.5" />
                 <span><b>Echo is not ready.</b> {metaError}</span></div>
               <button type="button" className="btn btn-sm mt-2" onClick={loadMeta}><RefreshCw size={14} /> Try again</button>

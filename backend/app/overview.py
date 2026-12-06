@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from typing import Any, Dict, List
 
@@ -72,7 +73,8 @@ def engines() -> Dict[str, Any]:
     signatures = Counter(r["embed_signature"] for r in db.rows(db.select(db.chunks.c.embed_signature)))
     return {
         "version": VERSION,
-        "database": {"state": "connected", "detail": db.backend_label(), "ephemeral": s.is_ephemeral_store},
+        "database": {"state": "connected", "detail": db.backend_label(), "ephemeral": s.is_ephemeral_store,
+                     "round_trip_ms": db.round_trip_ms(), "server_region": os.environ.get("VERCEL_REGION", "")},
         "llm": llm.check(),
         "embeddings": {**emb_state, "chunk_signatures": dict(signatures), "current": emb.signature,
                        "stale": sum(v for k, v in signatures.items() if k != emb.signature)},

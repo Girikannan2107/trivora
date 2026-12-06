@@ -9,7 +9,7 @@
 | Web app | React 18, TypeScript, Vite, Tailwind, lucide icons | Vercel CDN (static `frontend/dist`) |
 | API | FastAPI, SQLAlchemy Core (`backend/app`), loaded by `api/index.py` | Vercel Python function (or Docker / local) |
 | Store | Postgres (Supabase / Neon, `us-east-1`); SQLite locally | managed Postgres |
-| Run tracking | `runs` table + optional MLflow REST mirror | Echo's own database (Admin → Flow Track) |
+| Run tracking | `runs` table + optional MLflow REST mirror | Echo's own database (Admin → Experiments) |
 | Models (optional) | Gemma (OpenAI-compatible chat), Gemini embeddings, Sarvam translate | provider APIs |
 
 ## Backend modules (`backend/app`)
@@ -19,7 +19,7 @@
 | `access.py` | Turns a user into a `Scope` and every knowledge query into a SQL `WHERE` clause. Derived rows (chunks, memories, edges, discoveries, cemetery sources) are returned only if every row they come from is visible. |
 | `security.py` | Password hashing (PBKDF2), signed session tokens, sign-in lockout (5 failures → 5 minutes), cookie / `X-Echo-Session` / bearer sources. |
 | `parsing.py` | pdf, docx, pptx, md, txt, eml, csv, vtt → text with pages; meeting transcripts detected. |
-| `translator.py` | Detects Indian-language text and translates it to English in 900-character pieces. The original is kept, and a failure is recorded rather than hidden. |
+| `translator.py` | Detects the 22 scheduled Indian languages (by script, then letters and frequent words for shared scripts; the uploader may name the language) and translates to English in 900-character pieces with the language named explicitly (Sarvam `sarvam-translate:v1`, Google, or a generic endpoint). The original is kept, and a failure is recorded rather than hidden. |
 | `pipeline.py` | Ingest → parse → translate → chunk → embed → extract → verify → link → cemetery → discover, as one tracked run. Also handles reprocess, delete, visibility change, chunk edit with revisions, and re-embed. |
 | `extract.py` | Memory units (decision, issue, solution, change, stop, lesson, fact, idea) with *why*, *who* and *when*. Uses the LLM when configured (replies validated), otherwise rules. |
 | `memory.py` | Supersede and contradiction proposals; timeline; facts *as of* a date; decision history. |
@@ -33,6 +33,7 @@
 | `evaluate.py` | Answers, citations, baseline, recall@5, discovery, memory and leak checks. Also a CLI. |
 | `layer.py` | Shared knowledge layer (entities, claims, edges) and F4 extraction: actions, rules, risks, ownership, departures, implicit supersession, missed actions. |
 | `features.py` | F1 radar, F2a guardrail, F2b autopsy, F3 bus factor, F5 replay, the section-3 router and the section-9 envelope with self-check. |
+| `hub.py` | Wiki pages built from the knowledge layer, editor notes with revisions; FAQ base and its match in Ask; processing queue and per-document timeline; chat fork and rewind; experiment views (metric series, run comparison, mirror status). Every read is scoped in SQL like the rest. |
 | `regression.py` | Frozen snapshot of the existing outputs; `--check` fails on any change. |
 | `seed.py` | SAMPLE dataset, demo accounts, replay of manager review actions. Loads in resumable time slices under a Postgres advisory lock, so it fits serverless time limits. |
 
@@ -51,7 +52,17 @@
 | `conversations`, `messages` | Ask Echo history |
 | `runs`, `llm_calls` | tracked pipeline runs with steps; model usage and cost |
 | `entities`, `entity_mentions`, `claims`, `layer_edges` | the shared knowledge layer for F1–F5 |
+| `wiki_notes`, `faqs`, `conversation_forks` | editor notes on wiki pages (one row per revision) and FAQ entries, both with visibility / startup / owner like documents; fork links between conversations |
 | `audit`, `syslog`, `app_settings` | hash-chained audit log; system log; tunable thresholds |
+
+## Web app shell (`frontend/src`)
+
+| File | Role |
+|---|---|
+| `App.tsx` | One route table drives the sidebar sections, the role check and the tabs. Every opened tab stays mounted (hidden when not shown) with its own URL and scroll position. |
+| `store.ts` | Cache of GET results keyed by URL (stale-while-revalidate), copied to `sessionStorage`; a version bumped by every change, shared with other browser tabs through a `BroadcastChannel`; the signed-in user's name and role in `localStorage` for an instant shell. Cleared on sign-out. |
+| `ui.tsx` `useAsync` | Shows cached data at once, refreshes visible tabs on a change and hidden tabs when they are shown again. |
+| `i18n.ts` | Interface strings in English and 22 languages, chosen per browser (`echo_lang` cookie). |
 
 ## Trust boundaries
 

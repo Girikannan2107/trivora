@@ -3,6 +3,7 @@ import { BookOpen, FileText, Pencil, RefreshCw, Trash2, Upload } from "lucide-re
 import { api } from "../api";
 import { useNav } from "../App";
 import { ItemCard, RadarPanel } from "../features";
+import { LANGUAGES } from "../i18n";
 import { Card, Chip, Drawer, Empty, ErrorBox, fmtDate, KindChip, Loading, Modal, Notice, PageHead, StageChip, StatusChip, useAsync, VisChip, cx } from "../ui";
 
 const VIS_HELP: Record<string, string> = {
@@ -18,6 +19,8 @@ export function Library() {
   const { data, error, loading, reload } = useAsync(() => api.get(`/api/documents?startup=${encodeURIComponent(startup)}&q=${encodeURIComponent(q)}`), [startup, q]);
   const startups = useAsync(() => api.get("/api/startups"), []);
   const [upload, setUpload] = useState(query.get("upload") === "1");
+  const wantsUpload = query.get("upload") === "1";
+  useEffect(() => { if (wantsUpload) setUpload(true); }, [wantsUpload]);  // the tab stays open, so follow later links too
   const docId = query.get("doc");
 
   return (
@@ -91,6 +94,7 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
   const [startup, setStartup] = useState(user.role === "founder" ? user.startups[0] : "");
   const [vis, setVis] = useState("shared");
   const [date, setDate] = useState("");
+  const [language, setLanguage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submit = async () => {
@@ -100,10 +104,10 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
       if (mode === "file") {
         if (!file) throw new Error("Choose a file.");
         const f = new FormData();
-        f.append("file", file); f.append("title", title); f.append("startup", startup); f.append("visibility", vis); f.append("doc_date", date);
+        f.append("file", file); f.append("title", title); f.append("startup", startup); f.append("visibility", vis); f.append("doc_date", date); f.append("language", language);
         d = await api.form("/api/documents", f);
       } else {
-        d = await api.post("/api/documents/text", { title, text, startup: startup || null, visibility: vis, doc_date: date || null });
+        d = await api.post("/api/documents/text", { title, text, startup: startup || null, visibility: vis, doc_date: date || null, language });
       }
       onDone(d.id);
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
@@ -125,7 +129,8 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
             <RadarPanel text={text} compact />
           </>
         )}
-        <label className="block"><span className="lbl">Title {mode === "file" && "(optional)"}</span><input className="inp w-full mt-1" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label className="block"><span className="lbl">Title (optional)</span><input className="inp w-full mt-1" value={title} onChange={(e) => setTitle(e.target.value)}
+          placeholder={mode === "file" ? "Taken from the file name if left blank" : "Taken from the first line if left blank"} /></label>
         <div className="grid grid-cols-2 gap-3">
           <label className="block"><span className="lbl">Startup</span>
             <select className="inp w-full mt-1" value={startup} onChange={(e) => setStartup(e.target.value)} disabled={user.role === "founder"}>
@@ -134,6 +139,13 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
             </select></label>
           <label className="block"><span className="lbl">Document date</span><input type="date" className="inp w-full mt-1" value={date} onChange={(e) => setDate(e.target.value)} /></label>
         </div>
+        <label className="block"><span className="lbl">Language of the document</span>
+          <select className="inp w-full mt-1" value={language} onChange={(e) => setLanguage(e.target.value)}>
+            <option value="">Detect automatically (22 Indian languages and English)</option>
+            {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.english}{l.code !== "en" ? ` · ${l.name}` : ""}</option>)}
+          </select>
+          <span className="text-[11.5px] text-faint">Non-English text is translated to English for search when a translator key is set; the original is always kept.</span>
+        </label>
         <div>
           <span className="lbl">Who can read it</span>
           <div className="grid grid-cols-3 gap-2 mt-1">
@@ -169,9 +181,10 @@ function DocDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void
         <div className="space-y-5">
           <div className="flex flex-wrap items-center gap-2">
             <StageChip stage={data.stage} /><VisChip v={data.visibility} /><Chip>{data.source_type}</Chip><Chip>template: {data.template}</Chip>
-            {data.original_language !== "en" && <Chip tone="violet">original: {data.original_language}</Chip>}
+            {data.original_language && !["en", "auto"].includes(data.original_language) && <Chip tone="violet">original: {LANGUAGES.find((l) => l.code === data.original_language.split("-")[0])?.english ?? data.original_language}</Chip>}
             <span className="text-[12.5px] text-muted">{data.startup ?? "Hub"} · {fmtDate(data.doc_date)} · {data.author}</span>
           </div>
+          <ProcessingTimeline id={id} stage={data.stage} />
           {data.error && <Notice tone="red">{data.error}</Notice>}
           {msg && <Notice tone="red">{msg}</Notice>}
           {data.can_edit && (
@@ -261,5 +274,32 @@ function ChunkEditor({ chunk, onClose, onSaved }: { chunk: any; onClose: () => v
         </div>
       )}
     </Modal>
+  );
+}
+
+/* Each step of the ingestion run behind this document: parse, translate, chunk, extract, embed, link … */
+function ProcessingTimeline({ id, stage }: { id: string; stage: string }) {
+  const { data, reload } = useAsync(() => api.get(`/api/documents/${id}/timeline`), [id, stage]);
+  useEffect(() => {
+    if (stage !== "Processing" && stage !== "Queued") return;
+    const t = window.setInterval(reload, 2000);  // live while it runs
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
+  if (!data?.steps?.length) return null;
+  const tone: Record<string, string> = { completed: "bg-good", skipped: "bg-gray-300", fallback: "bg-amber", failed: "bg-crit", running: "bg-brand animate-pulse" };
+  return (
+    <section aria-label="Processing timeline">
+      <div className="flex items-center justify-between mb-1.5"><h3 className="font-semibold text-[13px]">Processing timeline</h3>
+        <span className="text-[11.5px] text-faint">{data.run ? `${data.run.duration_ms} ms in all` : ""}</span></div>
+      <ol className="flex flex-wrap gap-1.5">
+        {data.steps.map((st: any) => (
+          <li key={st.index} className="flex items-center gap-1.5 rounded-[4px] border border-line bg-white px-2 py-1 text-[11.5px]" title={st.detail}>
+            <span className={cx("w-2 h-2 rounded-full", tone[st.status] ?? "bg-gray-300")} />
+            <span className="font-medium">{st.name}</span><span className="mono text-faint">{st.duration_ms} ms</span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

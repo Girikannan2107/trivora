@@ -17,7 +17,9 @@ export function Engines() {
     { key: "llm", icon: <Cpu size={18} />, title: "Language model", d: data.llm, body: `Extraction, link judging, discovery judging and answers. Falls back to the built-in heuristics when off.` },
     { key: "embeddings", icon: <Layers size={18} />, title: "Embeddings", d: data.embeddings, body: `Current encoder: ${data.embeddings.current}. ${data.embeddings.stale ? `${data.embeddings.stale} chunks use another encoder — re-embed.` : "All chunks match."}` },
     { key: "retrieval", icon: <Search size={18} />, title: "Hybrid retrieval", d: data.retrieval, body: "BM25 keyword + vector + phrase graph with Personalized PageRank, fused with reciprocal rank fusion, built per access scope." },
-    { key: "database", icon: <Database size={18} />, title: "Database", d: data.database, body: data.database.ephemeral ? "Temporary store: data resets when the server restarts. Set DATABASE_URL to Postgres (Supabase or Neon)." : "Persistent store." },
+    { key: "database", icon: <Database size={18} />, title: "Database", d: data.database, body: data.database.ephemeral ? "Temporary store: data resets when the server restarts. Set DATABASE_URL to Postgres (Supabase or Neon)."
+        : `Persistent store. Round trip to the database: ${data.database.round_trip_ms} ms${data.database.server_region ? ` from Vercel region ${data.database.server_region}` : ""}. `
+          + (data.database.round_trip_ms > 30 ? "Pages make several queries each, so this distance slows every page: put the database and the Vercel function region in the same place (see DEPLOYMENT.md, Speed)." : "Good: the database is close.") },
     { key: "translator", icon: <Languages size={18} />, title: "Indic translator", d: data.translator, body: "Tamil, Hindi and other Indian-language documents are translated to English for search; originals are kept." },
     { key: "mlflow", icon: <LineChart size={18} />, title: "Run tracking", d: data.mlflow, body: "Every ingestion, answer, discovery and evaluation is a run. Mirrored to an MLflow tracking server when configured." },
   ];

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { CalendarClock, Clapperboard } from "lucide-react";
 import { api } from "../api";
 import { useNav } from "../App";
@@ -11,6 +11,8 @@ const TYPE_TONE: Record<string, "red" | "brand" | "green" | "amber" | "violet" |
 export function Replay() {
   const { query, go } = useNav();
   const [topic, setTopic] = useState(query.get("topic") || "PayKirana credit lines");
+  const qTopic = query.get("topic");
+  useEffect(() => { if (qTopic) setTopic(qTopic); }, [qTopic]);
   const [input, setInput] = useState(topic);
   const [asOf, setAsOf] = useState("");
   const { data, error, loading } = useAsync(() => api.get(`/api/replay?topic=${encodeURIComponent(topic)}${asOf ? `&as_of=${asOf}` : ""}`), [topic, asOf]);
