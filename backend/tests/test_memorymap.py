@@ -56,3 +56,24 @@ def test_founder_sees_less_and_cannot_open_hidden_records(client, manager):
     assert hidden
     for i in hidden[:5]:
         assert client.get("/api/memory/map/node", params={"id": i}, headers=founder).status_code == 404
+
+
+def test_visibility_change_reaches_a_cached_map(client, manager, founder):
+    """A cached map must not outlive a visibility change (the change alters no row count)."""
+    text = ("SAMPLE. Decision: GreenHaul decided to fit Zephyrion door sensors to every reefer truck, "
+            "because the old tags dropped readings whenever the doors were shut.")
+    r = client.post("/api/documents/text", headers=manager, json={
+        "title": "SAMPLE Zephyrion sensor decision", "text": text, "startup": "GreenHaul",
+        "visibility": "programme", "doc_date": "2026-11-20"})
+    assert r.status_code == 200, r.text
+    doc_id = r.json()["id"]
+    seen = lambda h: any("Zephyrion" in n["label"] for n in _map(client, h)["nodes"])  # noqa: E731
+    try:
+        assert seen(manager) and seen(founder)  # programme visibility: every founder may read it; map now cached
+        assert client.patch(f"/api/documents/{doc_id}", headers=manager, json={"visibility": "private"}).status_code == 200
+        assert seen(manager)
+        assert not seen(founder)
+        hits = _map(client, founder, q="Zephyrion door sensors")["matches"]
+        assert not any("Zephyrion" in m["label"] for m in hits)
+    finally:
+        client.delete(f"/api/documents/{doc_id}", headers=manager)
