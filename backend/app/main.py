@@ -478,6 +478,11 @@ def document_delete(doc_id: str, user=Anyone):
     return {"ok": True}
 
 
+@app.post("/api/documents/{doc_id}/continue")
+def document_continue(doc_id: str, user=Anyone):
+    return {k: v for k, v in pipeline.continue_processing(user, doc_id).items() if k not in ("raw_text", "text")}
+
+
 @app.post("/api/documents/{doc_id}/reprocess")
 def document_reprocess(doc_id: str, user=Anyone):
     return {k: v for k, v in pipeline.reprocess(user, doc_id).items() if k not in ("raw_text", "text")}
@@ -955,6 +960,14 @@ def restore_demo_accounts() -> int:
         db.execute(db.update(db.users).where(db.users.c.username == u["username"]).values(active=True))
         audit_event("system", "admin", "Account enabled", u["username"], "disabled", "demo account listed on the sign-in page")
     return len(off)
+
+
+@app.get("/api/access/map")
+def access_map(user=Anyone):
+    """Which role opens which page and may do which action (the same map the tests check the API against)."""
+    from . import rolemap
+
+    return {**rolemap.role_map(), "mine": rolemap.pages_for(user["role"])}
 
 
 @app.get("/api/admin/users")

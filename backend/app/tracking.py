@@ -29,8 +29,9 @@ EXPERIMENTS = {
 
 class TrackedRun:
     def __init__(self, experiment: str, name: str, user: str = "system", params: Optional[Dict[str, Any]] = None,
-                 tags: Optional[Dict[str, Any]] = None) -> None:
+                 tags: Optional[Dict[str, Any]] = None, live: bool = False) -> None:
         self.id = db.new_id()
+        self.live = live  # write each step as it ends, so a run cut off part-way still shows how far it got
         self.experiment = experiment
         self.name = name
         self.user = user
@@ -83,6 +84,8 @@ class TrackedRun:
             self.add_step(name, "failed", info["detail"], int((time.time() - t0) * 1000), info["counts"])
             raise
         self.add_step(name, info["status"], info["detail"], int((time.time() - t0) * 1000), info["counts"])
+        if self.live:
+            self.flush()
 
     def flush(self) -> None:
         db.execute(db.update(db.runs).where(db.runs.c.id == self.id).values(
@@ -113,13 +116,15 @@ def _jsonable(d: Dict[str, Any]) -> Dict[str, Any]:
 
 @contextmanager
 def tracked(experiment: str, name: str, user: str = "system", params: Optional[Dict[str, Any]] = None,
-            tags: Optional[Dict[str, Any]] = None) -> Iterator[TrackedRun]:
-    run = TrackedRun(experiment, name, user, params, tags)
+            tags: Optional[Dict[str, Any]] = None, live: bool = False) -> Iterator[TrackedRun]:
+    run = TrackedRun(experiment, name, user, params, tags, live=live)
     try:
         yield run
     except Exception as exc:
-        run.set_tag("error", f"{type(exc).__name__}: {exc}"[:300])
-        run.finish("FAILED")
+        status = getattr(exc, "run_status", "FAILED")  # e.g. PAUSED: the work continues in another run
+        if status == "FAILED":
+            run.set_tag("error", f"{type(exc).__name__}: {exc}"[:300])
+        run.finish(status)
         raise
     run.finish("FINISHED")
 

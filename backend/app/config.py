@@ -81,6 +81,9 @@ class Settings(BaseSettings):
 
     # Upload limits
     MAX_UPLOAD_MB: int = 4
+    # Seconds of reading and embedding one request may spend on an upload before it saves its progress and
+    # continues in the next request. 0 = automatic: 30 s on Vercel (its limit is 60 s), no limit elsewhere.
+    INGEST_BUDGET_S: float = 0
 
     # LLM — any OpenAI-compatible chat endpoint (Gemma through Google AI Studio by default)
     GEMMA_PROVIDER: str = "openai_compatible"

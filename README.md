@@ -29,9 +29,11 @@ Echo reads those documents and keeps:
 | 🔒 | **Leak-safe by design**: private / shared / programme visibility, filtered in the SQL query *before* retrieval, discovery, graph expansion or any model call | everywhere |
 | ⚡ | **Draft Radar (F1 + F2a)**: while you type a decision or issue, Echo recalls a past problem with the same mechanism and its fix, and warns when a draft reuses a superseded value or reverses a decision | Draft Radar |
 | 🔬 | **Decision autopsy (F2b)**: for "why did we…" questions, it lays out context, alternatives, what happened, a verdict (reversed / held up …) and the lesson, beside the unchanged answer | Ask Echo |
-| 🚌 | **Bus factor (F3)**: who still knows each system or policy. A person counts as departed only when a document says so | Bus Factor |
+| 🚌 | **Bus factor (F3)**: who still knows each system or policy. A person counts as departed only when a document says so | Ask Echo ("who knows …"), Library |
 | 📋 | **Action extractor (F4)**: on upload, extracts actions with a named owner and a due date (relative dates use the document's date), and flags actions that a later document shows were missed | Library |
-| ⏪ | **Project replay (F5)**: a project's decisions, rollouts, blockers and reversals in order, plus the state on any date | Project Replay |
+| ⏪ | **Project replay (F5)**: a project's decisions, rollouts, blockers and reversals in order, plus the state on any date | Ask Echo ("how did … evolve"), Decision Timeline |
+| 📦 | **Large uploads**: a big file is read and embedded over several short requests, each within the server's time limit; the page shows the progress, and a stopped upload continues from its saved part when reprocessed | Library, Task Queue |
+| 🧭 | **Role map**: one table of which role opens each page and may do each action; the sidebar and every page's API are tested against it | Admin → Users & Access |
 | 📖 | **Automatic wiki**: a page for every person, team, system and policy named in documents you can read, with its decisions, rules, risks and lessons, the documents behind them and related pages. Managers add notes with revisions and rollback | Wiki |
 | ❓ | **FAQ base**: answers the programme team writes once; Ask Echo shows a matching entry beside its own answer. A manager can save an answer as an entry, which is never more visible than its sources | FAQ, Ask Echo |
 | 🌿 | **Fork and rewind a chat**: continue a copy of a conversation from any answer, or go back to a question, change it and ask again. The original stays | Ask Echo |
@@ -51,10 +53,8 @@ Echo reads those documents and keeps:
 | <img src="docs/images/timeline.png" alt="Decision timeline" /> | <img src="docs/images/review.png" alt="Review inbox" /> |
 | **Knowledge Library** | **Admin · Evaluation** |
 | <img src="docs/images/library.png" alt="Knowledge library" /> | <img src="docs/images/admin-evaluation.png" alt="Evaluation page" /> |
-| **Draft Radar (F1 + F2a)** | **Project Replay (F5)** |
-| <img src="docs/images/f1-f2-draft-radar.png" alt="Draft radar with a déjà-vu alert and a guardrail warning" /> | <img src="docs/images/f5-project-replay.png" alt="Project replay with a snapshot date" /> |
-| **Bus Factor (F3)** | **Action extractor in the Library (F4)** |
-| <img src="docs/images/f3-bus-factor.png" alt="Bus factor table" /> | <img src="docs/images/f4-claims-report.png" alt="Claims and actions extracted from a document" /> |
+| **Draft Radar (F1 + F2a)** | **Action extractor in the Library (F4)** |
+| <img src="docs/images/f1-f2-draft-radar.png" alt="Draft radar with a déjà-vu alert and a guardrail warning" /> | <img src="docs/images/f4-claims-report.png" alt="Claims and actions extracted from a document" /> |
 | **Wiki** | **Interface in Tamil (one of 22 languages)** |
 | <img src="docs/images/wiki.png" alt="Automatic wiki page for a team" /> | <img src="docs/images/language-tamil.png" alt="Echo with its interface in Tamil" /> |
 | **FAQ** | **Task Queue** |

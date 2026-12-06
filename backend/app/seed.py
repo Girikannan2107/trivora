@@ -99,7 +99,12 @@ def load_documents(include_demo: bool = False, run_discovery: bool = True,
             break
         path = base / d["file"]
         if stuck:  # finish a document a stopped function left half-processed
-            process(stuck, path.read_bytes(), "system", run_discovery=run_discovery)
+            from .pipeline import has_saved_work
+
+            if has_saved_work(stuck):
+                process(stuck, None, "system", run_discovery=run_discovery, resume=True)
+            else:
+                process(stuck, path.read_bytes(), "system", run_discovery=run_discovery)
             n += 1
             continue
         ingest(_user(d["owner"]), path.name, path.read_bytes(), title=d["title"], startup=d.get("startup"),

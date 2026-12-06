@@ -48,9 +48,37 @@ export function UsersPage() {
           <button className="btn btn-primary w-full" onClick={create}>Create user</button>
         </div></Card>
       </div>
+      <RoleMap />
       <Card title="Recent sign-ins" className="mt-4">
         <table className="w-full text-[13px]"><tbody>{data.signins.map((s: any) => <tr key={s.id}><td className="td">{fmtDate(s.at, true)}</td><td className="td mono">{s.username}</td><td className="td">{s.success ? <Chip tone="green">ok</Chip> : <Chip tone="red">{s.detail}</Chip>}</td></tr>)}</tbody></table>
       </Card>
     </>
+  );
+}
+
+const ROLE_ORDER = ["founder", "mentor", "manager", "admin"];
+
+/* The role map the API enforces (GET /api/access/map; the tests check the sidebar and every page's API against it). */
+function RoleMap() {
+  const { data } = useAsync(() => api.get("/api/access/map"), []);
+  if (!data) return null;
+  const head = <tr><th className="th">Page or action</th>{ROLE_ORDER.map((r) => <th key={r} className="th">{data.roles[r]}</th>)}</tr>;
+  return (
+    <Card title="Role map" sub="Who opens each page and may do each action. The sidebar and the API both follow this map." className="mt-4">
+      <div className="overflow-x-auto">
+        <table className="w-full text-[13px]"><thead>{head}</thead>
+          <tbody>
+            {data.pages.map((p: any) => (
+              <tr key={p.key}><td className="td"><div className="font-medium">{p.label}</div><div className="mono text-[12px] text-faint">{p.path}</div></td>
+                {ROLE_ORDER.map((r) => <td key={r} className="td">{p.roles.includes(r) ? <Chip tone="green">opens</Chip> : <span className="text-faint">—</span>}</td>)}</tr>
+            ))}
+            {data.actions.map((a: any) => (
+              <tr key={a.key}><td className="td font-medium">{a.label}</td>
+                {ROLE_ORDER.map((r) => <td key={r} className="td text-[12.5px]">{a.roles[r] ?? <span className="text-faint">—</span>}</td>)}</tr>
+            ))}
+            <tr><td className="td font-medium">Sees inside the pages</td>{ROLE_ORDER.map((r) => <td key={r} className="td text-[12.5px] text-muted">{data.visibility[r]}</td>)}</tr>
+          </tbody></table>
+      </div>
+    </Card>
   );
 }

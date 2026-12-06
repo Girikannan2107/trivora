@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BookOpen, FileText, Pencil, RefreshCw, Trash2, Upload } from "lucide-react";
-import { api } from "../api";
+import { api, progressLabel, untilProcessed, type UploadProgress } from "../api";
 import { useNav } from "../App";
 import { ItemCard, RadarPanel } from "../features";
 import { LANGUAGES } from "../i18n";
@@ -97,6 +97,7 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
   const [language, setLanguage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [progress, setProgress] = useState<UploadProgress>(null);
   const submit = async () => {
     setBusy(true); setError("");
     try {
@@ -109,6 +110,7 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
       } else {
         d = await api.post("/api/documents/text", { title, text, startup: startup || null, visibility: vis, doc_date: date || null, language });
       }
+      d = await untilProcessed(d, setProgress);
       onDone(d.id);
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
@@ -157,7 +159,7 @@ function UploadModal({ choices, onClose, onDone }: { choices: any; onClose: () =
           </div>
         </div>
         {error && <Notice tone="red">{error}</Notice>}
-        <div className="flex justify-end gap-2 pt-1"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={busy}>{busy ? "Processing… (parse → extract → link → discover)" : "Add and process"}</button></div>
+        <div className="flex justify-end gap-2 pt-1"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={busy}>{busy ? (progress ? progressLabel(progress) : "Processing… (parse → extract → link → discover)") : "Add and process"}</button></div>
       </div>
     </Modal>
   );
@@ -192,7 +194,7 @@ function DocDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void
               <select className="inp" value={data.visibility} onChange={(e) => act("vis", () => api.patch(`/api/documents/${id}`, { visibility: e.target.value }))} aria-label="Change visibility">
                 <option value="private">Private</option><option value="shared">Shared</option><option value="programme">Programme</option>
               </select>
-              <button className="btn" disabled={!!busy} onClick={() => act("re", () => api.post(`/api/documents/${id}/reprocess`))}><RefreshCw size={15} />{busy === "re" ? "Reprocessing…" : "Reprocess"}</button>
+              <button className="btn" disabled={!!busy} onClick={() => act("re", async () => untilProcessed(await api.post(`/api/documents/${id}/reprocess`)))}><RefreshCw size={15} />{busy === "re" ? "Reprocessing…" : "Reprocess"}</button>
               <button className="btn text-crit" disabled={!!busy} onClick={() => { if (confirm("Delete this document and everything extracted from it?")) act("del", async () => { await api.del(`/api/documents/${id}`); onClose(); }); }}><Trash2 size={15} />Delete</button>
             </div>
           )}

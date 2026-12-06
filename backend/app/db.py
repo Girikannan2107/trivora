@@ -118,6 +118,20 @@ chunks = Table(
     Column("edited", Boolean, default=False),
 )
 
+ingest_work = Table(  # a large upload's chunks while it is processed over several requests (see pipeline)
+    "ingest_work", metadata,
+    Column("id", String(36), primary_key=True),          # becomes the chunk's id
+    Column("document_id", String(36), nullable=False, index=True),
+    Column("ord", Integer, nullable=False),
+    Column("section", String(300), default=""),
+    Column("page", Integer, nullable=True),
+    Column("text", Text, nullable=False),
+    Column("units", JSON, nullable=True),                 # None until the chunk has been read for units
+    Column("engine", String(20), default=""),
+    Column("embedding", JSON, nullable=True),             # None until the chunk has its vector
+    Column("embed_signature", String(120), default=""),
+)
+
 memories = Table(  # knowledge units: decisions, issues, solutions, lessons, stops, changes, facts, events
     "memories", metadata,
     Column("id", String(36), primary_key=True),
@@ -731,6 +745,18 @@ def insert_many(table: Table, values: Iterable[Dict[str, Any]]) -> None:
     if vals:
         with get_engine().begin() as conn:
             conn.execute(insert(table), vals)
+
+
+def update_many(table: Table, values: List[Dict[str, Any]], fields: Iterable[str]) -> None:
+    """UPDATE table SET <fields> WHERE id = :id for many rows, in one transaction and one executemany."""
+    from sqlalchemy import bindparam
+
+    fields = list(fields)
+    if not values:
+        return
+    stmt = update(table).where(table.c.id == bindparam("_id")).values({f: bindparam("_" + f) for f in fields})
+    with get_engine().begin() as conn:
+        conn.execute(stmt, [{"_id": v["id"], **{"_" + f: v[f] for f in fields}} for v in values])
 
 
 def count(table: Table, *where) -> int:

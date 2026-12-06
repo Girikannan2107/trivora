@@ -15,10 +15,10 @@ const results = [];
 const ok = (name, cond, detail = "") => { results.push({ name, ok: !!cond, detail }); console.log(`${cond ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); };
 
 const EXPECT = {
-  founder: { home: "/dashboard", tabs: 11, admin: false, manage: false },
-  mentor: { home: "/dashboard", tabs: 11, admin: false, manage: false },
-  manager: { home: "/dashboard", tabs: 13, admin: false, manage: true },
-  admin: { home: "/admin/engines", tabs: 19, admin: true, manage: true },
+  founder: { home: "/dashboard", tabs: 9, admin: false, manage: false },
+  mentor: { home: "/dashboard", tabs: 9, admin: false, manage: false },
+  manager: { home: "/dashboard", tabs: 11, admin: false, manage: true },
+  admin: { home: "/admin/engines", tabs: 17, admin: true, manage: true },
 };
 
 async function signIn(page, user) {

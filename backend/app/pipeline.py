@@ -22,6 +22,7 @@ discovery feedback a person gave survive); units that are no longer extracted ar
 
 from __future__ import annotations
 
+import time
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
@@ -30,7 +31,7 @@ from . import access, cemetery, db, discovery, memory, retrieval, review, rules
 from .concepts import concept_tokens
 from .config import get_settings
 from .embeddings import Embedder, EmbeddingUnavailable, hashing_embedding
-from .extract import extract, technologies
+from .extract import Unit, chunk_units, finish_units, technologies
 from .governance import audit_event, log, setting
 from .parsing import ParseError, chunk_document, classify_template, parse_file, safe_filename, sha256
 from .tracking import tracked
@@ -88,71 +89,155 @@ def ingest(user: Dict[str, Any], filename: str, data: bytes, title: str = "", st
     checks = (f"{filename}: {len(data):,} bytes (limit {s.MAX_UPLOAD_MB} MB), not empty, new content "
               f"(sha256 {digest[:12]}…), {user['role']} may upload {visibility} for {startup or 'the hub'}, "
               f"date {doc_date or 'unknown'}")
-    process(doc_id, data, user["username"], run_discovery=run_discovery, validated=checks)
-    return db.one(db.select(db.documents).where(db.documents.c.id == doc_id))
+    progress = process(doc_id, data, user["username"], run_discovery=run_discovery, validated=checks)
+    return {**db.one(db.select(db.documents).where(db.documents.c.id == doc_id)), "progress": progress}
+
+
+class IngestPaused(Exception):
+    """A large upload saved its progress before the request's time budget ran out; it continues in the next
+    request (``continue_processing``). The run ends as PAUSED, not FAILED."""
+
+    run_status = "PAUSED"
+
+    def __init__(self, phase: str, done: int, total: int) -> None:
+        super().__init__(f"{phase}: {done}/{total}")
+        self.phase, self.done, self.total = phase, done, total
+
+    def progress(self) -> Dict[str, Any]:
+        return {"phase": self.phase, "done": self.done, "total": self.total}
+
+
+def _budget_s() -> float:
+    s = get_settings()
+    if s.INGEST_BUDGET_S > 0:
+        return float(s.INGEST_BUDGET_S)
+    return 30.0 if s.on_vercel else 0.0
+
+
+def _work(doc_id: str) -> list:
+    return db.rows(db.select(db.ingest_work).where(db.ingest_work.c.document_id == doc_id)
+                   .order_by(db.ingest_work.c.ord))
+
+
+def _clear_work(doc_id: str) -> None:
+    db.execute(db.delete(db.ingest_work).where(db.ingest_work.c.document_id == doc_id))
+
+
+def has_saved_work(doc_id: str) -> bool:
+    return bool(db.scalar(db.select(db.func.count()).select_from(db.ingest_work)
+                          .where(db.ingest_work.c.document_id == doc_id)))
 
 
 def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discovery: bool = True,
-            validated: str = "") -> None:
+            validated: str = "", resume: bool = False, budget_s: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """Process a document. Returns None when it is finished, or the progress when it paused to continue in
+    the next request (only when a time budget is set: on Vercel, or with ``budget_s``)."""
+    t0 = time.monotonic()
+    budget = _budget_s() if budget_s is None else float(budget_s)
+
+    def over(fraction: float = 1.0) -> bool:
+        return budget > 0 and time.monotonic() - t0 > budget * fraction
+
     doc = db.one(db.select(db.documents).where(db.documents.c.id == doc_id))
     use_llm = bool(setting("llm_enabled"))
+    work = _work(doc_id) if resume else []
+    if not work:
+        resume = False
+        _clear_work(doc_id)  # a fresh start (upload or reprocess) never reuses earlier saved work
     db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(stage="Processing", error=""))
     try:
-        with tracked("ingestion", f"Ingest · {doc['title']}", user,
+        with tracked("ingestion", f"Ingest · {doc['title']}" + (" (continued)" if resume else ""), user,
                      params={"filename": doc["filename"], "visibility": doc["visibility"],
-                             "startup": doc["startup"] or "hub"}) as run:
+                             "startup": doc["startup"] or "hub"}, live=True) as run:
             db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(run_id=run.id))
             with run.step("validate") as st:
                 if validated:
                     st["detail"] = validated[:300]
+                elif resume:
+                    st["status"], st["detail"] = "skipped", "Continuing a large upload; validated when it arrived."
                 else:  # reprocess: the upload was validated when it arrived
                     st["status"], st["detail"] = "skipped", "Reprocessing stored text; validated at upload."
-            with run.step("parse") as st:
-                if data is not None:
-                    parsed = parse_file(doc["filename"], data)
-                    raw = parsed.text
-                else:  # reprocess from the stored text
-                    from .parsing import Parsed
+            if resume:
+                raw, text_en = doc["raw_text"], doc["text"]
+                source_type, template, orig_lang = doc["source_type"], doc["template"], doc["original_language"]
+                for name in ("parse", "translate", "chunk"):
+                    run.add_step(name, "skipped", f"Done in an earlier request; {len(work)} chunk(s) saved.")
+            else:
+                with run.step("parse") as st:
+                    if data is not None:
+                        parsed = parse_file(doc["filename"], data)
+                        raw = parsed.text
+                    else:  # reprocess from the stored text
+                        from .parsing import Parsed
 
-                    raw = doc["raw_text"]
-                    parsed = Parsed(raw, doc["source_type"])
-                if len(raw.strip()) < 20:
-                    raise ParseError("No readable text found in this file.")
-                st["detail"] = f"{parsed.source_type}, {len(raw):,} characters"
-            with run.step("translate") as st:
-                declared = doc["original_language"] if doc["original_language"] not in ("auto", "en", None, "") else None
-                tr = translate_to_english(raw, enabled=bool(setting("translator_enabled")), declared=declared)
-                parsed.text = tr.text
-                st["status"] = {"translated": "completed", "failed": "fallback"}.get(tr.status, "skipped")
-                st["detail"] = tr.detail
-                if tr.status == "failed":
-                    log("WARN", "translate", f"{doc['title']}: {tr.detail}"[:500])
-            with run.step("chunk") as st:
-                template = classify_template(parsed.text, parsed.source_type)
-                chunks = chunk_document(parsed, template, doc["title"])
-                if not chunks:
-                    raise ParseError("The document produced no chunks.")
-                st["detail"] = f"template {template}"
-                st["counts"] = {"chunks": len(chunks)}
-            rows = [{"id": db.new_id(), "document_id": doc_id, "ord": c.ord, "section": c.section, "page": c.page,
-                     "text": c.text, "embedding": None, "embed_signature": "",
-                     "phrases": retrieval.phrases_of(f"{c.section}\n{c.text}"), "edited": False} for c in chunks]
+                        raw = doc["raw_text"]
+                        parsed = Parsed(raw, doc["source_type"])
+                    if len(raw.strip()) < 20:
+                        raise ParseError("No readable text found in this file.")
+                    st["detail"] = f"{parsed.source_type}, {len(raw):,} characters"
+                with run.step("translate") as st:
+                    declared = doc["original_language"] if doc["original_language"] not in ("auto", "en", None, "") else None
+                    tr = translate_to_english(raw, enabled=bool(setting("translator_enabled")), declared=declared)
+                    parsed.text = tr.text
+                    st["status"] = {"translated": "completed", "failed": "fallback"}.get(tr.status, "skipped")
+                    st["detail"] = tr.detail
+                    if tr.status == "failed":
+                        log("WARN", "translate", f"{doc['title']}: {tr.detail}"[:500])
+                with run.step("chunk") as st:
+                    template = classify_template(parsed.text, parsed.source_type)
+                    chunks = chunk_document(parsed, template, doc["title"])
+                    if not chunks:
+                        raise ParseError("The document produced no chunks.")
+                    st["detail"] = f"template {template}"
+                    st["counts"] = {"chunks": len(chunks)}
+                text_en, source_type, orig_lang = parsed.text, parsed.source_type, tr.original_language
+                work = [{"id": db.new_id(), "document_id": doc_id, "ord": c.ord, "section": c.section, "page": c.page,
+                         "text": c.text, "units": None, "engine": "", "embedding": None, "embed_signature": ""}
+                        for c in chunks]
+                if budget > 0:  # saved, so that a request that runs out of time can hand over to the next one
+                    db.insert_many(db.ingest_work, work)
+                    db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(
+                        raw_text=raw, text=text_en, source_type=source_type, template=template,
+                        original_language=orig_lang))
+            rows = [{"id": w["id"], "document_id": doc_id, "ord": w["ord"], "section": w["section"], "page": w["page"],
+                     "text": w["text"], "embedding": None, "embed_signature": "",
+                     "phrases": [], "edited": False} for w in work]  # phrases: built once, in the index step
+            changed: Dict[str, Dict[str, Any]] = {}
+
+            def pause(phase: str, done: int) -> None:
+                db.update_many(db.ingest_work, list(changed.values()), ("units", "engine", "embedding", "embed_signature"))
+                raise IngestPaused(phase, done, len(work))
+
             with run.step("extract") as st:
-                units, engine = extract(rows, doc["title"], use_llm)
-                candidates = []
-                for ci, u in units:
-                    c = rows[ci]
-                    candidates.append({
-                        "id": db.new_id(), "document_id": doc_id, "chunk_id": c["id"], "kind": u.kind,
-                        "statement": u.statement, "why": u.why, "who": u.who or "unknown",
-                        "alternatives": u.alternatives, "status": "active", "startup": doc["startup"],
-                        "valid_from": u.date if u.date and (not doc["doc_date"] or u.date <= doc["doc_date"]) else doc["doc_date"],
-                        "invalid_at": None, "recorded_at": db.iso(),
-                        "confidence": u.confidence, "concepts": sorted(concept_tokens(f"{u.statement} {u.why}")),
-                        "technologies": technologies(f"{u.statement} {u.why}"), "verified": False})
-                st["detail"] = f"engine {engine}"
-                st["counts"] = {k: sum(1 for m in candidates if m["kind"] == k)
-                                for k in sorted({m["kind"] for m in candidates})}
+                todo = [w for w in work if w["units"] is None]
+                for n, w in enumerate(todo):
+                    if n and over():
+                        break  # at least one chunk per request, so every request makes progress
+                    units_, eng = chunk_units(w, w["ord"], doc["title"], use_llm)
+                    w["units"], w["engine"] = [u.model_dump() for u in units_], eng
+                    changed[w["id"]] = w
+                left = sum(1 for w in work if w["units"] is None)
+                if left:
+                    st["status"], st["detail"] = "paused", f"{len(work) - left}/{len(work)} chunk(s) read; continues in the next request"
+            if left:
+                pause("extract", len(work) - left)
+            per_chunk = [[Unit(**u) for u in w["units"]] for w in work]
+            units, engine = finish_units(per_chunk, [(w["section"], w["text"]) for w in work],
+                                         "llm" if any(w["engine"] == "llm" for w in work) else "heuristic")
+            candidates = []
+            for ci, u in units:
+                c = rows[ci]
+                candidates.append({
+                    "id": db.new_id(), "document_id": doc_id, "chunk_id": c["id"], "kind": u.kind,
+                    "statement": u.statement, "why": u.why, "who": u.who or "unknown",
+                    "alternatives": u.alternatives, "status": "active", "startup": doc["startup"],
+                    "valid_from": u.date if u.date and (not doc["doc_date"] or u.date <= doc["doc_date"]) else doc["doc_date"],
+                    "invalid_at": None, "recorded_at": db.iso(),
+                    "confidence": u.confidence, "concepts": sorted(concept_tokens(f"{u.statement} {u.why}")),
+                    "technologies": technologies(f"{u.statement} {u.why}"), "verified": False})
+            run.steps[-1]["detail"] = run.steps[-1]["detail"] or f"engine {engine}"
+            run.steps[-1]["counts"] = {k: sum(1 for m in candidates if m["kind"] == k)
+                                       for k in sorted({m["kind"] for m in candidates})}
             with run.step("rules") as st:
                 mem_rows, report = rules.apply_unit_rules(doc, [r["id"] for r in rows], candidates)
                 st["detail"] = rules.summary(report)[:300]
@@ -164,21 +249,47 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
                                                            for r in report["refused"])[:4000])
             with run.step("embed") as st:
                 emb = Embedder()
-                texts = [f"{doc['title']} · {r['section']}\n{r['text']}" for r in rows]
-                try:
-                    vecs, sig = emb.embed(texts), emb.signature
-                except EmbeddingUnavailable as exc:
-                    dim = get_settings().EMBEDDING_DIM
-                    vecs, sig = [hashing_embedding(t, dim) for t in texts], f"hashing-lexical:{dim}"
-                    st["status"], st["detail"] = "fallback", f"Embedding API failed ({exc}); local encoder used."
-                    log("WARN", "embed", f"{doc['title']}: {exc}")
-                for r, v in zip(rows, vecs):
-                    r["embedding"], r["embed_signature"] = v, sig
-                st["detail"] = st["detail"] or f"{sig}, {len(vecs)} vector(s)"
+                todo = [w for w in work if w["embedding"] is None]
+                fallback = ""
+                for b in range(0, len(todo), 90):
+                    if b and over():
+                        break
+                    batch = todo[b:b + 90]
+                    texts = [f"{doc['title']} · {w['section']}\n{w['text']}" for w in batch]
+                    if not fallback:
+                        try:
+                            vecs, sig = emb.embed(texts), emb.signature
+                        except EmbeddingUnavailable as exc:
+                            fallback = str(exc)
+                            log("WARN", "embed", f"{doc['title']}: {exc}")
+                    if fallback:  # the local encoder is fast: finish every remaining chunk with it now
+                        batch = [w for w in todo if w["embedding"] is None]
+                        dim = get_settings().EMBEDDING_DIM
+                        vecs, sig = [hashing_embedding(f"{doc['title']} · {w['section']}\n{w['text']}", dim)
+                                     for w in batch], f"hashing-lexical:{dim}"
+                    for w, v in zip(batch, vecs):
+                        w["embedding"], w["embed_signature"] = v, sig
+                        changed[w["id"]] = w
+                left = sum(1 for w in work if w["embedding"] is None)
+                if fallback:
+                    st["status"], st["detail"] = "fallback", f"Embedding API failed ({fallback}); local encoder used."
+                elif left:
+                    st["status"], st["detail"] = "paused", f"{len(work) - left}/{len(work)} vector(s); continues in the next request"
+                sigs = sorted({w["embed_signature"] for w in work if w["embed_signature"]})
+                st["detail"] = st["detail"] or f"{', '.join(sigs)}, {len(work)} vector(s)"
+            if left:
+                pause("embed", len(work) - left)
+            for r, w in zip(rows, work):
+                r["embedding"], r["embed_signature"] = w["embedding"], w["embed_signature"]
+            if changed and budget > 0 and over(0.5) and len(work) > 50:
+                # the steps below rebuild the index and search the memory: give them a fresh request
+                pause("index", len(work))
             with run.step("index") as st:
                 old = {(m["kind"], m["statement"].lower()): m for m in
                        db.rows(db.select(db.memories).where(db.memories.c.document_id == doc_id))}
                 _clear_chunks(doc_id)  # reprocess: chunks are rebuilt; units are matched below
+                for r in rows:
+                    r["phrases"] = retrieval.phrases_of(f"{r['section']}\n{r['text']}")
                 db.insert_many(db.chunks, rows)
                 kept, new_rows = 0, []
                 for m in mem_rows:
@@ -202,8 +313,9 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
                                       "a person should check it against the source.", m["confidence"],
                                       engine=engine, run_id=run.id)
                 db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(
-                    raw_text=raw, text=parsed.text, source_type=parsed.source_type, template=template,
-                    original_language=tr.original_language, stage="Ready"))
+                    raw_text=raw, text=text_en, source_type=source_type, template=template,
+                    original_language=orig_lang, stage="Ready"))
+                _clear_work(doc_id)
                 retrieval.invalidate()
                 st["counts"] = {"chunks": len(rows), "units_new": len(new_rows), "units_kept": kept,
                                 "units_retired": len(old)}
@@ -234,6 +346,9 @@ def process(doc_id: str, data: Optional[bytes], user: str = "system", run_discov
                     log("WARN", "layer", f"{doc['title']}: {exc}"[:500])
             run.log_metrics({"chunks": len(rows), "units": len(mem_rows), "units_extracted": len(candidates),
                              "units_refused": len(report["refused"])})
+    except IngestPaused as paused:
+        log("INFO", "ingest", f"{doc['title']}: paused at {paused.phase} {paused.done}/{paused.total}")
+        return paused.progress()
     except Exception as exc:
         msg = str(exc.detail) if isinstance(exc, HTTPException) else f"{exc}"
         db.execute(db.update(db.documents).where(db.documents.c.id == doc_id).values(stage="Failed",
@@ -269,8 +384,23 @@ def reprocess(user: Dict[str, Any], doc_id: str) -> Dict[str, Any]:
     if not doc["raw_text"]:
         raise HTTPException(409, "The original text was not stored (the file failed to parse). Upload it again.")
     audit_event(user["username"], user["role"], "document.reprocess", doc["title"])
-    process(doc_id, None, user["username"])
-    return db.one(db.select(db.documents).where(db.documents.c.id == doc_id))
+    # a large upload that stopped part-way picks up its saved chunks instead of starting again
+    resume = doc["stage"] != "Ready" and has_saved_work(doc_id)
+    progress = process(doc_id, None, user["username"], resume=resume)
+    return {**db.one(db.select(db.documents).where(db.documents.c.id == doc_id)), "progress": progress}
+
+
+def continue_processing(user: Dict[str, Any], doc_id: str) -> Dict[str, Any]:
+    """The next slice of a large upload that paused (the web app calls this until the document is Ready)."""
+    doc = access.document(access.scope_of(user), doc_id)
+    if not access.can_edit_document(access.scope_of(user), doc):
+        raise HTTPException(403, "Only the owner or the programme manager can continue this upload.")
+    if doc["stage"] == "Ready":
+        return {**doc, "progress": None}
+    if not has_saved_work(doc_id):
+        raise HTTPException(409, "This upload has no saved progress. Reprocess it instead.")
+    progress = process(doc_id, None, user["username"], resume=True)
+    return {**db.one(db.select(db.documents).where(db.documents.c.id == doc_id)), "progress": progress}
 
 
 def delete_document(user: Dict[str, Any], doc_id: str) -> None:
@@ -281,6 +411,7 @@ def delete_document(user: Dict[str, Any], doc_id: str) -> None:
     db.execute(db.delete(db.cemetery).where(db.and_(db.cemetery.c.state != "published", db.cemetery.c.id.in_(
         db.select(db.proposals.c.target_id).where(db.proposals.c.source_id == doc_id)))))
     db.execute(db.delete(db.proposals).where(db.proposals.c.source_id == doc_id))
+    _clear_work(doc_id)
     db.execute(db.delete(db.documents).where(db.documents.c.id == doc_id))
     retrieval.invalidate()
     audit_event(user["username"], user["role"], "document.delete", doc["title"], doc["visibility"], "deleted")
@@ -345,8 +476,9 @@ def reembed_all(user: str = "system") -> Dict[str, int]:
     return {"chunks": len(rows)}
 
 
-STALLED_MESSAGE = ("Processing stopped before it finished (the server's time limit was reached or it restarted). "
-                   "Reprocess the document; if that is refused, delete it and upload the file again, or a smaller part of it.")
+STALLED_MESSAGE = ("Processing stopped before it finished (the server's time limit was reached, it restarted, or the "
+                   "page was closed during a large upload). Reprocess the document: it continues from the saved part. "
+                   "If that is refused, delete it and upload the file again.")
 
 
 def close_stalled(older_than_s: Optional[float] = None) -> int:
@@ -367,9 +499,9 @@ def close_stalled(older_than_s: Optional[float] = None) -> int:
     for doc in stalled:
         if doc["run_id"]:
             run = db.one(db.select(db.runs.c.started_at, db.runs.c.status).where(db.runs.c.id == doc["run_id"]))
-            if run and run["status"] == "RUNNING" and (run["started_at"] or "") >= cutoff:
-                continue  # its latest run (e.g. a reprocess) started recently and may still be working
-            db.execute(db.update(db.runs).where(db.runs.c.id == doc["run_id"], db.runs.c.status == "RUNNING")
+            if run and (run["started_at"] or "") >= cutoff:
+                continue  # its latest run (a reprocess, or the next slice of a large upload) is recent
+            db.execute(db.update(db.runs).where(db.runs.c.id == doc["run_id"], db.runs.c.status.in_(("RUNNING", "PAUSED")))
                        .values(status="FAILED", ended_at=db.iso()))
         db.execute(db.update(db.documents).where(d.id == doc["id"], d.stage.in_(("Queued", "Processing")))
                    .values(stage="Failed", error=STALLED_MESSAGE))

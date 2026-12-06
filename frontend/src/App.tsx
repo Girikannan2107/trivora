@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, Archive, BarChart3, Bell, BookOpen, BookMarked, ChevronsLeft, ChevronsRight, ClipboardCheck, Cog, FileSearch,
-  FlaskConical, HelpCircle, History, Inbox, ListChecks, PanelLeftClose, PanelLeftOpen, PenLine, UserMinus, Clapperboard,
+  FlaskConical, HelpCircle, History, Inbox, ListChecks, PanelLeftClose, PanelLeftOpen, PenLine,
   LayoutDashboard, LogOut, MessageSquareText, Radar, ScrollText, ShieldCheck, Users,
 } from "lucide-react";
 import { api, setUnauthorizedHandler, type Role, type User } from "./api";
@@ -13,8 +13,6 @@ import { SignIn } from "./pages/SignIn";
 import { Dashboard } from "./pages/Dashboard";
 import { Ask } from "./pages/Ask";
 import { DraftRadar } from "./pages/DraftRadar";
-import { BusFactor } from "./pages/BusFactor";
-import { Replay } from "./pages/Replay";
 import { Library } from "./pages/Library";
 import { Discover } from "./pages/Discover";
 import { Cemetery } from "./pages/Cemetery";
@@ -52,9 +50,7 @@ export const ROUTES: Route[] = [
   { path: "/discover", key: "discover", icon: <Radar size={18} />, section: "explore", page: () => <Discover />, badge: "discoveries" },
   { path: "/cemetery", key: "cemetery", icon: <Archive size={18} />, section: "explore", page: () => <Cemetery /> },
   { path: "/timeline", key: "timeline", icon: <History size={18} />, section: "explore", page: () => <Timeline /> },
-  { path: "/replay", key: "replay", icon: <Clapperboard size={18} />, section: "explore", page: () => <Replay /> },
   { path: "/radar", key: "radar", icon: <PenLine size={18} />, section: "explore", page: () => <DraftRadar /> },
-  { path: "/busfactor", key: "busfactor", icon: <UserMinus size={18} />, section: "explore", page: () => <BusFactor /> },
   { path: "/review", key: "review", icon: <Inbox size={18} />, section: "manage", roles: STAFF, page: () => <Review />, badge: "review" },
   { path: "/tasks", key: "tasks", icon: <ListChecks size={18} />, section: "manage", roles: STAFF, page: () => <Tasks /> },
   { path: "/admin/engines", key: "engines", icon: <Cog size={18} />, section: "admin", roles: ADMIN, page: () => <Engines /> },
@@ -65,7 +61,8 @@ export const ROUTES: Route[] = [
   { path: "/admin/audit", key: "audit", icon: <ScrollText size={18} />, section: "admin", roles: ADMIN, page: () => <AuditLog /> },
   { path: "/profile", key: "profile", icon: null, section: "none", page: () => <Profile /> },
 ];
-const ALIASES: Record<string, string> = { "/": "/dashboard", "/admin/runs": "/admin/experiments" };
+// Removed pages send old bookmarks to their nearest page: Project Replay → Decision Timeline, Bus Factor → Dashboard.
+const ALIASES: Record<string, string> = { "/": "/dashboard", "/admin/runs": "/admin/experiments", "/replay": "/timeline", "/busfactor": "/dashboard" };
 const SECTIONS: [Section, Key][] = [["workspace", "sec_workspace"], ["explore", "sec_explore"], ["manage", "sec_manage"], ["admin", "sec_admin"]];
 
 export const allowed = (r: Route, role: Role) => !r.roles || r.roles.includes(role);
