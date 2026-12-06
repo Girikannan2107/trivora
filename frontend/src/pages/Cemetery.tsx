@@ -36,19 +36,23 @@ function Records() {
       </div>
       {error && <ErrorBox error={error} />}
       {loading && !data ? <Loading /> : (
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {data?.map((r: any) => (
-            <button key={r.id} className="card p-5 text-left hover:border-brand transition-colors flex flex-col" onClick={() => setOpen(r.id)}>
-              <div className="flex items-center gap-2 mb-2"><Chip tone={REASON[r.reason]}>{r.reason === "unknown" ? "reason unknown" : r.reason}</Chip><Chip tone="dark">{r.status}</Chip>
-                <span className="text-[11.5px] mono text-faint ml-auto">{r.ref}</span></div>
-              <h3 className="text-[16px] font-semibold">{r.idea}</h3>
-              <div className="text-[12.5px] text-muted">{r.startup ?? "Hub"} · {r.cohort} · stopped {fmtDate(r.stopped)}</div>
-              <p className="text-[13px] mt-2 line-clamp-3 flex-1">{r.why_stopped === "unknown" ? <i className="text-muted">The documents do not say why it stopped.</i> : r.why_stopped}</p>
-              {r.viable_now !== "unknown" && <div className="mt-3 rounded-lg bg-lav px-3 py-2 text-[12.5px] text-[#2f3cab]"><Sparkles size={13} className="inline" /> Viable now if: {r.viable_now}</div>}
-            </button>
-          ))}
-          {!data?.length && <Card className="md:col-span-3"><Empty icon={<Archive size={18} />}>No records match.</Empty></Card>}
-        </div>
+        <Card title="Stopped ideas" sub="Click a row for what was tried, what worked and the sources" right={<span className="text-[12px] text-faint">{data?.length ?? 0} records</span>}>
+          {data?.length ? (
+            <div className="overflow-x-auto"><table className="w-full text-[13px]">
+              <thead><tr><th className="th">Idea</th><th className="th">Startup</th><th className="th">Stopped</th><th className="th">Reason</th><th className="th">Status</th><th className="th">Why it stopped</th><th className="th">Viable now if</th></tr></thead>
+              <tbody>{data.map((r: any) => (
+                <tr key={r.id} className="cursor-pointer hover:bg-lav/50" onClick={() => setOpen(r.id)}>
+                  <td className="td"><button className="font-medium text-left hover:text-brand" onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>{r.idea}</button><div className="mono text-[11.5px] text-faint">{r.ref}</div></td>
+                  <td className="td whitespace-nowrap">{r.startup ?? "Hub"}<div className="text-[12px] text-faint">{r.cohort}</div></td>
+                  <td className="td whitespace-nowrap">{fmtDate(r.stopped)}</td>
+                  <td className="td"><Chip tone={REASON[r.reason]}>{r.reason === "unknown" ? "reason unknown" : r.reason}</Chip></td>
+                  <td className="td"><Chip tone="dark">{r.status}</Chip></td>
+                  <td className="td max-w-[320px]"><div className="line-clamp-2">{r.why_stopped === "unknown" ? <i className="text-muted">The documents do not say.</i> : r.why_stopped}</div></td>
+                  <td className="td max-w-[260px]">{r.viable_now === "unknown" ? <span className="text-faint">unknown</span> : <div className="line-clamp-2 text-[#1D4ED8]"><Sparkles size={13} className="inline" /> {r.viable_now}</div>}</td>
+                </tr>))}</tbody>
+            </table></div>
+          ) : <Empty icon={<Archive size={18} />}>No records match.</Empty>}
+        </Card>
       )}
       {open && <RecordDrawer id={open} onClose={() => setOpen(null)} />}
     </>
@@ -102,10 +106,10 @@ function Lessons() {
   };
   return (
     <div className="grid lg:grid-cols-[1fr_360px] gap-4">
-      <div className="space-y-3">
-        {error && <ErrorBox error={error} />}
+      <Card title="Hub lessons" sub="Lessons from stopped work, reviewed before they are published" className="self-start">
+        {error && <div className="p-4"><ErrorBox error={error} /></div>}
         {loading && !data ? <Loading /> : data?.map((l: any) => (
-          <div key={l.id} className="card p-4">
+          <div key={l.id} className="px-5 py-4 border-b border-line last:border-0">
             <div className="flex items-center gap-2 mb-1"><Lightbulb size={16} className="text-violet" /><StageChip stage={l.status === "owner_approved" ? "proposed" : l.status} />
               <span className="text-[12px] text-faint">{l.startup ?? "Hub"} · {l.context}</span></div>
             <p className="text-[14px]">{l.text}</p>
@@ -117,8 +121,8 @@ function Lessons() {
             )}
           </div>
         ))}
-        {data && !data.length && <Card><Empty>No published lessons yet.</Empty></Card>}
-      </div>
+        {data && !data.length && <Empty>No published lessons yet.</Empty>}
+      </Card>
       <Card title="Share a lesson with the hub" sub={user.role === "founder" ? "Reviewed by the programme manager first" : undefined}>
         <div className="p-4 space-y-2">
           <textarea className="txt w-full h-28" placeholder="What should the next team do differently?" value={text} onChange={(e) => setText(e.target.value)} />

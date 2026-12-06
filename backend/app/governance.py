@@ -21,6 +21,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # Organisational memory
     "supersede_similarity": 0.30,
     "verify_below_confidence": 0.75,
+    "rule_min_confidence": 0.70,
     # Forgotten Knowledge Discovery
     "discovery_min_score": 0.25,
     "discovery_candidates": 8,
@@ -38,16 +39,36 @@ SETTING_HELP: Dict[str, str] = {
     "evidence_min_coverage": "Ask Echo · share of question terms the best passage must contain, else 'not enough evidence'",
     "supersede_similarity": "Memory · similarity for proposing that a newer decision replaces an older one",
     "verify_below_confidence": "Memory · extracted units below this confidence wait for a person to verify",
+    "rule_min_confidence": "Rules · R1: extracted units below this confidence are not stored",
     "discovery_min_score": "Discovery · minimum retrieval score for a candidate to be judged",
     "discovery_candidates": "Discovery · candidates judged per new item",
     "llm_enabled": "Use Gemma for extraction, judging and answers when configured",
     "translator_enabled": "Use the live Indic translator when configured",
-    "mlflow_mirror_enabled": "Mirror runs to MLflow (Databricks managed MLflow or a tracking server) when configured",
+    "mlflow_mirror_enabled": "Mirror runs to an MLflow tracking server when configured",
 }
 
 
-def get_settings_values() -> Dict[str, Any]:
+# A request reads settings many times (each pipeline step and engine asks). They are cached per process
+# for a few seconds, per database, so a change made in another serverless instance shows up within
+# SETTINGS_TTL_S; a change made here is visible at once.
+SETTINGS_TTL_S = 15.0
+_settings_cache: Dict[str, Any] = {}
+
+
+def _stored_settings() -> Dict[str, Any]:
+    import time
+
+    key, now = id(db.get_engine()), time.monotonic()
+    hit = _settings_cache.get("v")
+    if hit and hit[0] == key and now - hit[1] < SETTINGS_TTL_S:
+        return hit[2]
     stored = {r["key"]: r["value"] for r in db.rows(db.select(db.app_settings))}
+    _settings_cache["v"] = (key, now, stored)
+    return stored
+
+
+def get_settings_values() -> Dict[str, Any]:
+    stored = _stored_settings()
     values = dict(DEFAULT_SETTINGS)
     for k, v in stored.items():
         if k in values:
@@ -82,7 +103,9 @@ def update_settings(changes: Dict[str, Any], who: Dict[str, Any]) -> Dict[str, A
             db.execute(db.update(db.app_settings).where(db.app_settings.c.key == key).values(value=value))
         else:
             db.insert_row(db.app_settings, {"key": key, "value": value})
+        _settings_cache.clear()
         audit_event(who["username"], who["role"], "Setting changed", key, str(current[key]), str(value))
+    _settings_cache.clear()
     return get_settings_values()
 
 

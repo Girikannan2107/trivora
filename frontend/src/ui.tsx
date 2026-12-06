@@ -1,5 +1,10 @@
 /* Shared building blocks for Echo: white cards on slate, lavender accents, coloured state chips. */
-import React, { useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { captureGets } from "./api";
+import { cached, getVersion, remember, subscribe } from "./store";
+
+/** False while a page is kept alive but hidden behind another tab. */
+export const PageActive = createContext(true);
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -26,11 +31,11 @@ export function ago(iso?: string | null): string {
 export function Logo({ size = 32 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="14" fill="#4355E0" />
+      <rect width="64" height="64" rx="10" fill="#1E3A5F" />
       <path d="M32 13c-8.3 0-14 9.6-14 19.2C18 41.4 24.3 49 32 49s14-7.6 14-16.8C46 22.6 40.3 13 32 13z" fill="#fff" />
-      <path d="M32 44V31" stroke="#0F7A4F" strokeWidth="3" strokeLinecap="round" />
-      <path d="M32 34c-1-4-4.5-6-8-5.6.4 3.8 3.6 6.4 8 5.6zM32 31.5c.8-3.6 4-5.6 7.4-5.2-.4 3.4-3.4 5.8-7.4 5.2z" fill="#0F7A4F" />
-      <path d="M50.5 22.5c2.3 2.8 3.5 6.3 3.5 9.7s-1.2 6.9-3.5 9.7M55.5 18c3.3 4.1 5 9.1 5 14.2s-1.7 10.1-5 14.2" stroke="#C7CCFF" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+      <path d="M32 44V31" stroke="#CD881A" strokeWidth="3" strokeLinecap="round" />
+      <path d="M32 34c-1-4-4.5-6-8-5.6.4 3.8 3.6 6.4 8 5.6zM32 31.5c.8-3.6 4-5.6 7.4-5.2-.4 3.4-3.4 5.8-7.4 5.2z" fill="#CD881A" />
+      <path d="M50.5 22.5c2.3 2.8 3.5 6.3 3.5 9.7s-1.2 6.9-3.5 9.7M55.5 18c3.3 4.1 5 9.1 5 14.2s-1.7 10.1-5 14.2" stroke="#9FB3CF" strokeWidth="2.6" fill="none" strokeLinecap="round" />
     </svg>
   );
 }
@@ -39,7 +44,7 @@ export function PageHead({ title, sub, right, icon }: { title: string; sub?: Rea
   return (
     <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
       <div className="flex items-center gap-3">
-        {icon && <div className="w-10 h-10 rounded-xl bg-lav text-brand flex items-center justify-center">{icon}</div>}
+        {icon && <div className="w-10 h-10 rounded-[4px] bg-lav text-brand flex items-center justify-center">{icon}</div>}
         <div>
           <h1 className="text-[22px] font-semibold leading-tight text-ink">{title}</h1>
           {sub && <div className="text-[13.5px] text-muted mt-0.5">{sub}</div>}
@@ -74,7 +79,7 @@ export function Stat({ label, value, sub, tone, icon }: { label: string; value: 
   const t = { brand: "bg-lav text-brand", good: "bg-goodbg text-good", warn: "bg-warnbg text-warn", crit: "bg-critbg text-crit" }[tone ?? "brand"];
   return (
     <div className="card px-4 py-3.5 flex items-start gap-3">
-      {icon && <div className={cx("w-9 h-9 rounded-lg flex items-center justify-center shrink-0", t)}>{icon}</div>}
+      {icon && <div className={cx("w-9 h-9 rounded-[4px] flex items-center justify-center shrink-0", t)}>{icon}</div>}
       <div className="min-w-0">
         <div className="text-[12.5px] text-muted">{label}</div>
         <div className="text-[24px] leading-tight font-semibold text-ink">{value}</div>
@@ -86,7 +91,7 @@ export function Stat({ label, value, sub, tone, icon }: { label: string; value: 
 
 const CHIP: Record<string, string> = {
   brand: "bg-lav text-brand", green: "bg-goodbg text-good", amber: "bg-warnbg text-warn", red: "bg-critbg text-crit",
-  violet: "bg-[#F1ECFD] text-violet", grey: "bg-slate-100 text-slate-600", dark: "bg-side text-white",
+  violet: "bg-[#F3F0FD] text-violet", grey: "bg-slate-100 text-slate-600", dark: "bg-side text-white",
 };
 export type Tone = keyof typeof CHIP;
 export function Chip({ tone = "grey", children, className, title }: { tone?: Tone; children: React.ReactNode; className?: string; title?: string }) {
@@ -140,7 +145,7 @@ export function EngineChip({ state }: { state: string }) {
 export function Empty({ children, icon }: { children: React.ReactNode; icon?: React.ReactNode }) {
   return (
     <div className="px-6 py-10 text-center text-[13.5px] text-muted">
-      {icon && <div className="mx-auto mb-2 w-10 h-10 rounded-xl bg-slate-100 text-faint flex items-center justify-center">{icon}</div>}
+      {icon && <div className="mx-auto mb-2 w-10 h-10 rounded-[4px] bg-slate-100 text-faint flex items-center justify-center">{icon}</div>}
       {children}
     </div>
   );
@@ -149,14 +154,14 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
   return <div className="px-4 py-10 text-center text-[13px] text-faint">{label}</div>;
 }
 export function ErrorBox({ error }: { error: string }) {
-  return <div className="rounded-xl border border-[#f5c2bd] bg-critbg px-4 py-3 text-[13.5px] text-crit mb-4">{error}</div>;
+  return <div className="rounded-[4px] border border-[#FECACA] bg-critbg px-4 py-3 text-[13.5px] text-crit mb-4">{error}</div>;
 }
 export function Notice({ tone = "brand", children, className }: { tone?: "brand" | "green" | "amber" | "red"; children: React.ReactNode; className?: string }) {
   const c = {
-    brand: "border-[#d6dbff] bg-lav text-[#2f3cab]", green: "border-[#bfe5d2] bg-goodbg text-good",
-    amber: "border-[#f6dcb0] bg-warnbg text-warn", red: "border-[#f5c2bd] bg-critbg text-crit",
+    brand: "border-[#BFDBFE] bg-lav text-[#1D4ED8]", green: "border-[#BBF7D0] bg-goodbg text-good",
+    amber: "border-[#FDE68A] bg-warnbg text-warn", red: "border-[#FECACA] bg-critbg text-crit",
   }[tone];
-  return <div className={cx("border rounded-xl px-4 py-3 text-[13.5px]", c, className)}>{children}</div>;
+  return <div className={cx("border rounded-[4px] px-4 py-3 text-[13.5px]", c, className)}>{children}</div>;
 }
 
 export function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: React.ReactNode }[]; onChange: (v: T) => void }) {
@@ -174,7 +179,7 @@ export function Tabs({ value, options, onChange }: { value: string; options: { v
     <div className="flex gap-1 border-b border-line mb-4">
       {options.map((o) => (
         <button key={o.value} onClick={() => onChange(o.value)}
-          className={cx("px-3 py-2.5 text-[13.5px] -mb-px border-b-2", o.value === value ? "border-brand text-brand font-medium" : "border-transparent text-muted hover:text-ink")}>
+          className={cx("px-3 py-2.5 text-[13.5px] -mb-px border-b-2", o.value === value ? "border-amber text-ink font-medium" : "border-transparent text-muted hover:text-ink")}>
           {o.label}
         </button>
       ))}
@@ -227,7 +232,7 @@ export function Modal({ open, onClose, title, children, width = 560 }: { open: b
   );
 }
 
-export function Bars({ data, color = "#4355E0", labelWidth = 120 }: { data: { label: string; value: number; color?: string }[]; color?: string; labelWidth?: number }) {
+export function Bars({ data, color = "#1E3A5F", labelWidth = 120 }: { data: { label: string; value: number; color?: string }[]; color?: string; labelWidth?: number }) {
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
     <div className="px-5 py-4 space-y-2.5">
@@ -257,19 +262,49 @@ export function Cited({ text, onCite }: { text: string; onCite?: (n: number) => 
   );
 }
 
+const STALE_MS = 30_000;
+
+/* Load data for a page. The result is cached under the request URL: a page that is shown again,
+   or reloaded, renders the cached data at once and refreshes it in the background. Any change made
+   anywhere in Echo (this tab or another) refreshes visible pages; hidden pages refresh when shown. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string; loading: boolean; reload: () => void; setData: (d: T) => void } {
-  const [data, setData] = useState<T | null>(null);
+  const active = useContext(PageActive);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const key = useMemo(() => captureGets(fn).join(" ") || null, deps);
+  const first = key ? cached<T>(key) : undefined;
+  const [data, setDataState] = useState<T | null>(first ? first.data : null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!first);
   const [tick, setTick] = useState(0);
+  const version = useSyncExternalStore(subscribe, getVersion);
+  const last = useRef<{ key: string | null; version: number; tick: number; at: number } | null>(null);
+  const shownKey = useRef(key);
+
   useEffect(() => {
+    if (shownKey.current !== key) {  // new filters: show what is cached for them, if anything
+      shownKey.current = key;
+      const c = key ? cached<T>(key) : undefined;
+      setDataState(c ? c.data : null);
+      setLoading(!c);
+      setError("");
+    }
+    if (!active) return;
+    const l = last.current;
+    const due = !l || l.key !== key || l.version !== version || l.tick !== tick || Date.now() - l.at > STALE_MS;
+    if (!due) return;
+    last.current = { key, version, tick, at: Date.now() };
     let live = true;
-    setLoading(true);
-    fn().then((d) => { if (live) { setData(d); setError(""); } })
+    let done = false;
+    if (!(key && cached(key))) setLoading(true);
+    fn().then((d) => { if (key) remember(key, d); if (live) { setDataState(d); setError(""); } })
       .catch((e) => { if (live) setError(e.message || String(e)); })
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
+      .finally(() => { done = true; if (live) setLoading(false); });
+    return () => { live = false; if (!done) last.current = null; };  // interrupted: fetch again when shown
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, tick]);
-  return { data, error, loading, reload: () => setTick((t) => t + 1), setData };
+  }, [key, version, tick, active]);
+
+  return {
+    data, error, loading, reload: () => setTick((t) => t + 1),
+    setData: (d: T) => { setDataState(d); if (key) remember(key, d); },
+  };
 }

@@ -1,12 +1,11 @@
 """Echo API — organisational memory for a college incubation hub.
 
-Served by uvicorn (local, Docker), as a Databricks App (``backend/app.yaml``) or by Vercel's Python
-runtime (``api/index.py``). Every knowledge read goes through :mod:`app.access`, so the caller's
+Served by Vercel's Python runtime (``api/index.py``) in production, and by uvicorn locally or in
+Docker. Every knowledge read goes through :mod:`app.access`, so the caller's
 visibility scope is applied in SQL before retrieval, discovery, graph expansion or any LLM call.
 
-Sessions travel in an HttpOnly ``echo_session`` cookie; a proxy (the Vercel front end in front of a
-Databricks App, whose ``Authorization`` header carries the platform token) forwards the same token
-in ``X-Echo-Session``.
+Sessions travel in an HttpOnly ``echo_session`` cookie (or, for scripts and tests, in the
+``X-Echo-Session`` header).
 """
 
 from __future__ import annotations
@@ -20,11 +19,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import (access, ask as ask_mod, cemetery, db, discovery, governance, memory, overview, pipeline, retrieval,
+from . import (access, features, hub, layer, ask as ask_mod, cemetery, db, discovery, governance, memory, memorymap, overview, pipeline, retrieval,
                review, tracking)
 from .config import VERSION, get_settings
 from .governance import audit_event, log
@@ -43,22 +43,90 @@ _ready = threading.Event()
 _ready_lock = threading.Lock()
 
 
-def ensure_ready() -> None:
-    """Create tables and load the SAMPLE dataset once per process (serverless cold starts included)."""
+class StartupConfigError(RuntimeError):
+    """A setting the operator must fix. The message names settings only, never values."""
+
+
+def ensure_ready(budget_s: float = 40.0) -> None:
+    """Create tables and load the SAMPLE dataset once per process (serverless cold starts included).
+    Loading runs in slices of ``budget_s`` seconds and raises SeedInProgress until it is complete."""
     if _ready.is_set():
         return
     with _ready_lock:
         if _ready.is_set():
             return
+        if settings.is_production and len(settings.SESSION_SECRET or settings.JWT_SECRET or "") < 32:
+            # without it, sessions would be signed with a public default and could be forged
+            raise StartupConfigError("SESSION_SECRET is not set. Add a random value of at least 32 characters "
+                                     "in Vercel → Settings → Environment Variables, then redeploy.")
+        if settings.on_vercel and settings.database_url.startswith("sqlite") and not settings.ALLOW_EPHEMERAL_DB:
+            raise StartupConfigError("DATABASE_URL is not set. On Vercel each function has its own temporary disk, "
+                                     "so Echo needs a Postgres database (Supabase or Neon): add DATABASE_URL in "
+                                     "Vercel → Settings → Environment Variables, then redeploy.")
         db.get_engine()
+        try:
+            pipeline.close_stalled()  # uploads a stopped function left in "Processing"
+        except Exception as exc:  # noqa: BLE001 — never block start-up on this clean-up
+            log("ERROR", "pipeline", f"close_stalled: {type(exc).__name__}")
+        try:
+            restore_demo_accounts()
+        except Exception as exc:  # noqa: BLE001 — e.g. tables not created yet on a brand-new database
+            log("ERROR", "auth", f"restore_demo_accounts: {type(exc).__name__}")
         if settings.AUTO_SEED_DEMO:
-            from .seed import seed_if_empty
+            from .seed import SeedInProgress, seed_step
 
             try:
-                seed_if_empty()
+                done = seed_step(budget_s)
             except Exception as exc:  # keep the API up; the admin console shows the error
                 log("ERROR", "seed", f"{type(exc).__name__}: {exc}"[:500])
+                done = True
+            if not done:
+                raise SeedInProgress("Echo is loading its SAMPLE data for the first time.")
         _ready.set()
+
+
+# Long-running servers (Docker, `make dev-api`) start loading the SAMPLE data in the background as soon
+# as the process starts (run_app.py sets ECHO_BACKGROUND_SEED), instead of inside the first request.
+_BACKGROUND_SEED = os.environ.get("ECHO_BACKGROUND_SEED", "").lower() in ("1", "true", "yes")
+READY_WAIT_SECONDS = 20.0
+_start_error: Dict[str, str] = {}
+LOADING_DETAIL = "Echo is loading its SAMPLE data for the first time. This page retries by itself in a few seconds."
+
+
+def _safe_message(exc: BaseException) -> str:
+    if isinstance(exc, (db.SchemaMismatch, StartupConfigError)):
+        return str(exc)  # names settings, tables and columns only, never credentials
+    hint = db.connection_hint(exc)
+    if hint:
+        return f"Echo could not reach its database: {hint}."
+    return f"Echo could not start ({type(exc).__name__}). Check DATABASE_URL and the server logs."
+
+
+def _background_ready() -> None:
+    import sys
+    import time as _time
+    import traceback
+
+    from .seed import SeedInProgress
+
+    while True:
+        try:
+            ensure_ready(budget_s=1e9)
+            return
+        except SeedInProgress:
+            _time.sleep(2)  # another process holds the loading lock
+        except Exception as exc:  # e.g. DATABASE_URL unreachable: say so instead of "still loading" forever
+            _start_error["detail"] = type(exc).__name__
+            _start_error["message"] = _safe_message(exc)
+            print("Echo start-up failed (database or seed):", file=sys.stderr)  # shown in the server logs
+            traceback.print_exc()
+            return
+
+
+@app.on_event("startup")
+def _start_background_seed() -> None:
+    if _BACKGROUND_SEED and not _ready.is_set():
+        threading.Thread(target=_background_ready, name="echo-seed", daemon=True).start()
 
 
 @app.middleware("http")
@@ -66,7 +134,25 @@ async def _init_and_headers(request: Request, call_next):
     if request.url.path.startswith("/api") and request.url.path != "/api/health":
         from starlette.concurrency import run_in_threadpool
 
-        await run_in_threadpool(ensure_ready)
+        if _BACKGROUND_SEED:
+            if _start_error and not _ready.is_set():
+                return JSONResponse({"detail": _start_error["message"]}, status_code=503)
+            if not await run_in_threadpool(_ready.wait, READY_WAIT_SECONDS):
+                return JSONResponse({"detail": LOADING_DETAIL}, status_code=503,
+                                    headers={"Retry-After": "5", "Cache-Control": "no-store"})
+        else:
+            from .seed import SeedInProgress
+
+            try:
+                await run_in_threadpool(ensure_ready)
+            except SeedInProgress:
+                return JSONResponse({"detail": LOADING_DETAIL}, status_code=503,
+                                    headers={"Retry-After": "3", "Cache-Control": "no-store"})
+            except Exception as exc:  # noqa: BLE001 — answer clearly instead of a bare 500
+                import traceback
+
+                traceback.print_exc()
+                return JSONResponse({"detail": _safe_message(exc)}, status_code=503, headers={"Cache-Control": "no-store"})
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -74,6 +160,32 @@ async def _init_and_headers(request: Request, call_next):
     if request.url.path.startswith("/api"):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
+
+
+_FIELD_NAMES = {"title": "Title", "text": "Text", "doc_date": "Document date", "visibility": "Who can read it",
+                "startup": "Startup", "question": "Question", "username": "Username", "password": "Password",
+                "full_name": "Full name", "draft": "Draft"}
+
+
+def _readable(err: Dict[str, Any]) -> str:
+    field = next((str(x) for x in reversed(err.get("loc") or []) if not isinstance(x, int)), "")
+    name = _FIELD_NAMES.get(field, field.replace("_", " ").capitalize() or "Request")
+    ctx, kind = err.get("ctx") or {}, err.get("type", "")
+    if kind == "string_too_short":
+        return f"{name} must be at least {ctx.get('min_length')} characters."
+    if kind == "string_too_long":
+        return f"{name} must be at most {ctx.get('max_length')} characters."
+    if kind == "missing":
+        return f"{name} is required."
+    if kind == "string_pattern_mismatch" and field.endswith("date"):
+        return f"{name} must be a date (YYYY-MM-DD)."
+    return f"{name}: {err.get('msg', 'is not valid')}."
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(_: Request, exc: RequestValidationError):
+    """Plain sentences ("Text must be at least 20 characters.") instead of raw validator output."""
+    return JSONResponse(status_code=422, content={"detail": " ".join(dict.fromkeys(_readable(e) for e in exc.errors()))})
 
 
 @app.exception_handler(ValueError)
@@ -107,11 +219,12 @@ class AskBody(BaseModel):
 
 
 class TextUpload(BaseModel):
-    title: str = Field(min_length=3, max_length=300)
+    title: str = Field(default="", max_length=300)  # blank: taken from the text's first line
     text: str = Field(min_length=20, max_length=200_000)
     startup: Optional[str] = None
     visibility: str = "shared"
     doc_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    language: str = Field(default="", max_length=10)  # blank: detected
 
 
 class VisibilityBody(BaseModel):
@@ -181,7 +294,8 @@ class UserUpdate(BaseModel):
 
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
-    return {"status": "ok", "service": "echo", "version": VERSION}
+    return {"status": "ok", "service": "echo", "version": VERSION, "ready": _ready.is_set(),
+            **({"start_failed": _start_error["detail"]} if _start_error else {})}
 
 
 @app.get("/api/meta")
@@ -207,7 +321,7 @@ def meta() -> Dict[str, Any]:
 
 def _set_session(response: Response, token: str) -> None:
     response.set_cookie(SESSION_COOKIE, token, max_age=settings.TOKEN_HOURS * 3600, httponly=True,
-                        secure=settings.COOKIE_SECURE or settings.APP_ENV == "production", samesite="lax", path="/")
+                        secure=settings.COOKIE_SECURE or settings.is_production or settings.on_vercel, samesite="lax", path="/")
 
 
 @app.post("/api/auth/login")
@@ -311,20 +425,31 @@ def documents(startup: str = "", q: str = "", stage: str = "", user=Anyone):
 
 @app.post("/api/documents")
 async def upload(file: UploadFile = File(...), title: str = Form(""), startup: str = Form(""),
-                 visibility: str = Form("shared"), doc_date: str = Form(""), user=Anyone):
+                 visibility: str = Form("shared"), doc_date: str = Form(""), language: str = Form(""),
+                 user=Anyone):
     data = await file.read(settings.MAX_UPLOAD_MB * 1024 * 1024 + 1)
     from starlette.concurrency import run_in_threadpool
 
     doc = await run_in_threadpool(pipeline.ingest, user, file.filename or "upload", data, title, startup or None,
-                                  visibility, doc_date or None)
-    return {k: v for k, v in doc.items() if k not in ("raw_text", "text")}
+                                  visibility, doc_date or None, language=language)
+    return _with_f4(user, {k: v for k, v in doc.items() if k not in ("raw_text", "text")})
+
+
+def _title_from_text(text: str) -> str:
+    line = next((ln.strip(" #*-\t") for ln in text.splitlines() if ln.strip(" #*-\t")), "Pasted text")
+    if len(line) > 80:
+        line = line[:80].rsplit(" ", 1)[0] + " …"
+    return line
 
 
 @app.post("/api/documents/text")
 def upload_text(body: TextUpload, user=Anyone):
-    doc = pipeline.ingest(user, f"{body.title[:80]}.md", body.text.encode(), body.title, body.startup,
-                          body.visibility, body.doc_date)
-    return {k: v for k, v in doc.items() if k not in ("raw_text", "text")}
+    title = body.title.strip()
+    if len(title) < 3:
+        title = _title_from_text(body.text)
+    doc = pipeline.ingest(user, f"{title[:80]}.md", body.text.encode(), title, body.startup,
+                          body.visibility, body.doc_date, language=body.language)
+    return _with_f4(user, {k: v for k, v in doc.items() if k not in ("raw_text", "text")})
 
 
 @app.get("/api/documents/{doc_id}")
@@ -351,6 +476,11 @@ def document_visibility(doc_id: str, body: VisibilityBody, user=Anyone):
 def document_delete(doc_id: str, user=Anyone):
     pipeline.delete_document(user, doc_id)
     return {"ok": True}
+
+
+@app.post("/api/documents/{doc_id}/continue")
+def document_continue(doc_id: str, user=Anyone):
+    return {k: v for k, v in pipeline.continue_processing(user, doc_id).items() if k not in ("raw_text", "text")}
 
 
 @app.post("/api/documents/{doc_id}/reprocess")
@@ -381,7 +511,86 @@ def chunk_get(chunk_id: str, user=Anyone):
 
 @app.post("/api/ask")
 def ask(body: AskBody, user=Anyone):
-    return ask_mod.ask(user, body.question, body.conversation_id, body.as_of, body.startup, body.baseline)
+    res = ask_mod.ask(user, body.question, body.conversation_id, body.as_of, body.startup, body.baseline)
+    if not body.baseline:  # new sections are attached beside the unchanged answer
+        res["extras"] = features.side_outputs(user, body.question)
+        res["faq"] = hub.faq_match(access.scope_of(user), body.question)
+    return res
+
+
+# ---- F1–F5 (shared knowledge layer) -------------------------------------------------------------
+
+def _with_f4(user: Dict[str, Any], doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach the F4 extraction report to an upload response (the existing fields are unchanged)."""
+    if doc.get("stage") == "Ready":
+        try:
+            doc["f4"] = features.document_report(user, doc["id"])
+        except HTTPException:
+            pass
+    return doc
+
+
+class DraftBody(BaseModel):
+    text: str = Field(max_length=8000)
+    session_id: str = Field("default", max_length=64)
+    paused: bool = False
+
+
+class DismissBody(BaseModel):
+    claim_id: str = Field(max_length=64)
+    session_id: str = Field("default", max_length=64)
+
+
+class AssistBody(BaseModel):
+    event: str
+    text: str = Field("", max_length=8000)
+    doc_id: Optional[str] = None
+    session_id: str = Field("default", max_length=64)
+    paused: bool = False
+    as_of: Optional[str] = None
+
+
+@app.post("/api/radar")
+def radar(body: DraftBody, user=Anyone):
+    return features.radar(user, body.text, body.session_id, body.paused)
+
+
+@app.post("/api/radar/dismiss")
+def radar_dismiss(body: DismissBody, user=Anyone):
+    return features.dismiss(user, body.session_id, body.claim_id)
+
+
+@app.post("/api/assist")
+def assist(body: AssistBody, user=Anyone):
+    return features.assist(user, body.event, body.text, body.doc_id, body.session_id, body.paused, body.as_of)
+
+
+@app.get("/api/autopsy")
+def autopsy(q: str, user=Anyone):
+    return features.autopsy(user, q)
+
+
+@app.get("/api/busfactor")
+def busfactor(q: str = "", user=Anyone):
+    return features.bus_factor(user, q)
+
+
+@app.get("/api/replay")
+def replay(topic: str, date_from: Optional[str] = None, date_to: Optional[str] = None, as_of: Optional[str] = None,
+           user=Anyone):
+    return features.replay(user, topic, date_from, date_to, as_of)
+
+
+@app.get("/api/layer/documents/{doc_id}/report")
+def layer_report(doc_id: str, user=Anyone):
+    return features.document_report(user, doc_id)
+
+
+@app.get("/api/layer/claims")
+def layer_claims(kind: str = "", current_only: bool = False, user=Anyone):
+    scope = access.scope_of(user)
+    rows = layer.claims(scope, where=[db.claims.c.kind == kind] if kind else [])
+    return layer.current(rows) if current_only else rows
 
 
 @app.get("/api/conversations")
@@ -416,8 +625,23 @@ def memory_timeline(startup: str = "", kind: str = "", as_of: str = "", user=Any
     return memory.timeline(access.scope_of(user), startup or None, kind or None, as_of or None)
 
 
+@app.get("/api/memory/map")
+def memory_map(startup: str = "", kinds: str = "", since: str = "", until: str = "", entities: bool = True,
+               q: str = "", user=Anyone):
+    """Memory Map: the graph of startups, memory units and named entities the user can see (memorymap.py)."""
+    return memorymap.view(access.scope_of(user), startup, [k for k in kinds.split(",") if k], since[:10], until[:10],
+                          entities, q[:500])
+
+
+@app.get("/api/memory/map/node")
+def memory_map_node(id: str, user=Anyone):
+    return memorymap.node(access.scope_of(user), id)
+
+
 @app.get("/api/memory/facts")
 def memory_facts(as_of: str, startup: str = "", user=Anyone):
+    if not as_of.strip():
+        raise HTTPException(400, "as_of must be a date (YYYY-MM-DD).")
     return memory.facts_as_of(access.scope_of(user), as_of, startup or None)
 
 
@@ -527,6 +751,138 @@ def _csv(rows_: list, filename: str) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
+# ---- wiki, FAQ, processing queue, chat forks, experiments (app/hub.py) ------------------------------
+
+class NoteBody(BaseModel):
+    body: str = Field(min_length=1, max_length=20_000)
+    visibility: str = "programme"
+    startup: Optional[str] = None
+    note: str = Field("", max_length=300)
+    sources: List[str] = Field(default_factory=list, max_length=20)
+
+
+class RollbackBody(BaseModel):
+    version: int = Field(ge=1)
+
+
+class FaqBody(BaseModel):
+    question: str = Field(min_length=5, max_length=500)
+    answer: str = Field(min_length=2, max_length=8000)
+    visibility: str = "programme"
+    startup: Optional[str] = None
+    sources: List[str] = Field(default_factory=list, max_length=20)
+    tags: List[str] = Field(default_factory=list, max_length=10)
+
+
+class ForkBody(BaseModel):
+    message_id: str = Field(max_length=64)
+    include: bool = True
+
+
+@app.get("/api/wiki")
+def wiki_index(q: str = "", user=Anyone):
+    return hub.wiki_index(access.scope_of(user), q)
+
+
+@app.get("/api/wiki/{entity_id}")
+def wiki_page(entity_id: str, user=Anyone):
+    return hub.wiki_page(access.scope_of(user), entity_id)
+
+
+@app.put("/api/wiki/{entity_id}/note")
+def wiki_note(entity_id: str, body: NoteBody, user=Manager):
+    row = hub.wiki_save_note(user, entity_id, body.body, body.visibility, body.startup, body.note, body.sources)
+    audit_event(user["username"], user["role"], "wiki.edit", f"{entity_id} v{row['version']} ({row['visibility']})")
+    return row
+
+
+@app.get("/api/wiki/{entity_id}/revisions")
+def wiki_revisions(entity_id: str, user=Manager):
+    return hub.wiki_revisions(access.scope_of(user), entity_id)
+
+
+@app.post("/api/wiki/{entity_id}/rollback")
+def wiki_rollback(entity_id: str, body: RollbackBody, user=Manager):
+    row = hub.wiki_rollback(user, entity_id, body.version)
+    audit_event(user["username"], user["role"], "wiki.rollback", f"{entity_id} to v{body.version}")
+    return row
+
+
+@app.get("/api/faqs")
+def faq_list(q: str = "", user=Anyone):
+    return hub.faqs(access.scope_of(user), q)
+
+
+@app.post("/api/faqs")
+def faq_create(body: FaqBody, user=Manager):
+    row = hub.faq_save(user, body.question, body.answer, body.visibility, body.startup, body.sources, body.tags)
+    audit_event(user["username"], user["role"], "faq.create", f"{body.question[:80]} ({row['visibility']})")
+    return row
+
+
+@app.put("/api/faqs/{faq_id}")
+def faq_update(faq_id: str, body: FaqBody, user=Manager):
+    row = hub.faq_save(user, body.question, body.answer, body.visibility, body.startup, body.sources, body.tags,
+                       faq_id=faq_id)
+    audit_event(user["username"], user["role"], "faq.update", f"{faq_id} ({row['visibility']})")
+    return row
+
+
+@app.delete("/api/faqs/{faq_id}")
+def faq_remove(faq_id: str, user=Manager):
+    hub.faq_delete(access.scope_of(user), faq_id)
+    audit_event(user["username"], user["role"], "faq.delete", faq_id)
+    return {"ok": True}
+
+
+@app.get("/api/tasks")
+def task_queue(user=Manager):
+    return hub.task_queue(access.scope_of(user))
+
+
+@app.get("/api/documents/{doc_id}/timeline")
+def document_timeline(doc_id: str, user=Anyone):
+    return hub.document_timeline(access.scope_of(user), doc_id)
+
+
+@app.post("/api/conversations/{conv_id}/fork")
+def conversation_fork(conv_id: str, body: ForkBody, user=Anyone):
+    return hub.fork_conversation(user, conv_id, body.message_id, body.include)
+
+
+@app.get("/api/conversations/{conv_id}/lineage")
+def conversation_lineage(conv_id: str, user=Anyone):
+    ask_mod.conversation(user, conv_id)
+    return hub.lineage(user, conv_id)
+
+
+@app.get("/api/admin/experiments")
+def admin_experiments(user=Admin):
+    return hub.experiments()
+
+
+@app.get("/api/admin/experiments/{name}/series")
+def admin_experiment_series(name: str, metric: str, user=Admin):
+    return hub.metric_series(name, metric)
+
+
+@app.get("/api/admin/compare")
+def admin_compare(ids: str, user=Admin):
+    return hub.compare_runs(ids.split(","))
+
+
+@app.post("/api/admin/mlflow/test")
+def admin_mlflow_test(user=Admin):
+    return {**hub.mirror_status(), **tracking.check_mlflow()}
+
+
+@app.get("/api/rules")
+def rules_policy(user=Anyone):
+    from . import rules
+
+    return rules.policy()
+
+
 @app.get("/api/admin/engines")
 def admin_engines(user=Admin):
     return overview.engines()
@@ -593,9 +949,45 @@ def admin_audit_export(user=Admin) -> Response:
     return _csv(db.rows(db.select(db.audit).order_by(db.audit.c.seq)), "echo-audit-log.csv")
 
 
+def demo_usernames() -> set:
+    """Accounts the sign-in page lists with the public demo password. While they are listed they stay usable:
+    nobody can disable, demote, move or re-password them (anyone can sign in as the demo admin)."""
+    if not (settings.SHOW_DEMO_LOGINS and settings.AUTO_SEED_DEMO):
+        return set()
+    from .seed import manifest
+
+    try:
+        return {u["username"] for u in manifest()["users"] if u.get("demo")}
+    except FileNotFoundError:
+        return set()
+
+
+def restore_demo_accounts() -> int:
+    """Re-enable listed demo accounts that were disabled. Passwords and roles are not touched."""
+    names = demo_usernames()
+    if not names:
+        return 0
+    off = db.rows(db.select(db.users.c.username).where(db.users.c.username.in_(sorted(names)),
+                                                        db.users.c.active.is_(False)))
+    for u in off:
+        db.execute(db.update(db.users).where(db.users.c.username == u["username"]).values(active=True))
+        audit_event("system", "admin", "Account enabled", u["username"], "disabled", "demo account listed on the sign-in page")
+    return len(off)
+
+
+@app.get("/api/access/map")
+def access_map(user=Anyone):
+    """Which role opens which page and may do which action (the same map the tests check the API against)."""
+    from . import rolemap
+
+    return {**rolemap.role_map(), "mine": rolemap.pages_for(user["role"])}
+
+
 @app.get("/api/admin/users")
 def admin_users(user=Admin):
-    return {"users": [public_user(u) for u in db.rows(db.select(db.users).order_by(db.users.c.created_at))],
+    demo = demo_usernames()
+    return {"users": [{**public_user(u), "demo": u["username"] in demo}
+                      for u in db.rows(db.select(db.users).order_by(db.users.c.created_at))],
             "signins": db.rows(db.select(db.signins).order_by(db.signins.c.id.desc()).limit(50)),
             "roles": ROLE_LABELS}
 
@@ -631,6 +1023,11 @@ def admin_user_update(uid: str, body: UserUpdate, user=Admin):
         raise HTTPException(404, "No such user.")
     if u["id"] == user["id"] and (body.active is False or (body.role and body.role != "admin")):
         raise HTTPException(409, "You cannot disable or demote your own account.")
+    if u["username"] in demo_usernames() and (
+            body.active is False or body.reset_password or (body.role and body.role != u["role"])
+            or (body.startups is not None and body.startups != (u["startups"] or []))):
+        raise HTTPException(409, "This is a demo account listed on the sign-in page. It cannot be disabled, "
+                                 "given a new password, or moved to another role or startup while demo logins are shown.")
     values: Dict[str, Any] = {}
     role = body.role or u["role"]
     startups_ = body.startups if body.startups is not None else (u["startups"] or [])
@@ -676,6 +1073,9 @@ def admin_reseed(user=Admin):
 
     db.wipe_all()
     retrieval.invalidate()
+    from . import governance as _gov
+
+    _gov._settings_cache.clear()
     out = seed()
     audit_event(user["username"], user["role"], "Sample data reloaded", "", "", json.dumps(out))
     return out
@@ -691,7 +1091,7 @@ def admin_export(user=Admin) -> Response:
                     headers={"Content-Disposition": 'attachment; filename="echo-export.json"'})
 
 
-# ---- optional: serve the built front end (Docker / all-in-one Databricks App) --------------
+# ---- optional: serve the built front end (Docker / local; on Vercel the CDN serves it) --------------
 
 STATIC_DIR = Path(os.environ.get("ECHO_STATIC_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 

@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 import httpx
 
-from . import db
+from . import db, http_retry
 from .config import get_settings
 
 DATA_RULE = (
@@ -86,8 +86,7 @@ def chat(purpose: str, prompt: str, scope_key: str = "", max_tokens: int = 900, 
     t0 = time.time()
     try:
         with httpx.Client(timeout=60.0) as client:
-            r = client.post(url, headers={"Authorization": f"Bearer {s.GEMMA_API_KEY}"}, json=body)
-            r.raise_for_status()
+            r = http_retry.post(client, url, headers={"Authorization": f"Bearer {s.GEMMA_API_KEY}"}, json=body)
             data = r.json()
         text = (data["choices"][0]["message"].get("content") or "").strip()
         usage = data.get("usage") or {}

@@ -10,13 +10,18 @@ so they can be uploaded live; ``include_demo=True`` loads them too (used by the 
 from __future__ import annotations
 
 import json
+import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, Optional
+
+from sqlalchemy import text as sa_text
 
 from . import cemetery, db, review
 from .config import get_settings
 from .governance import audit_event, log
-from .pipeline import ingest
+from .pipeline import ingest, process
 from .security import hash_password
 from .tracking import tracked
 
@@ -64,16 +69,44 @@ def _doc_id(file: str) -> Optional[str]:
     return d["id"] if d else None
 
 
-def load_documents(include_demo: bool = False, run_discovery: bool = True) -> int:
+def _unfinished_doc_id(file: str) -> Optional[str]:
+    """A SAMPLE document whose processing was cut off (e.g. the function was stopped mid-ingest)."""
+    d = db.one(db.select(db.documents.c.id, db.documents.c.stage)
+               .where(db.documents.c.filename == Path(file).name))
+    return d["id"] if d and d["stage"] in ("Queued", "Processing") else None
+
+
+def _sample_docs(include_demo: bool = False) -> list:
     m = manifest()
-    base = sample_dir()
     docs = [d for d in m["documents"] if include_demo or not d.get("demo_live")]
     docs.sort(key=lambda d: (bool(d.get("demo_live")), d.get("date") or ""))
+    return docs
+
+
+def load_documents(include_demo: bool = False, run_discovery: bool = True,
+                   deadline: Optional[float] = None) -> int:
+    """Ingest the SAMPLE documents not loaded yet. With ``deadline`` (time.monotonic()), stop before
+    starting a document once it has passed; a later call continues with the rest."""
+    base = sample_dir()
+    docs = _sample_docs(include_demo)
     n = 0
     for d in docs:
-        if _doc_id(d["file"]):
+        existing = _doc_id(d["file"])
+        stuck = _unfinished_doc_id(d["file"]) if existing else None
+        if existing and not stuck:
             continue
+        if deadline is not None and n and time.monotonic() > deadline:  # at least one per slice
+            break
         path = base / d["file"]
+        if stuck:  # finish a document a stopped function left half-processed
+            from .pipeline import has_saved_work
+
+            if has_saved_work(stuck):
+                process(stuck, None, "system", run_discovery=run_discovery, resume=True)
+            else:
+                process(stuck, path.read_bytes(), "system", run_discovery=run_discovery)
+            n += 1
+            continue
         ingest(_user(d["owner"]), path.name, path.read_bytes(), title=d["title"], startup=d.get("startup"),
                visibility=d["visibility"], doc_date=d.get("date"), author=d.get("author", ""), sample=True,
                run_discovery=run_discovery)
@@ -133,6 +166,83 @@ def seed(include_demo: bool = False, run_discovery: bool = True) -> Dict[str, in
         run.log_metrics({"documents": n, "actions": acts})
     audit_event("system", "admin", "seed.sample", f"{n} documents, {acts} actions")
     return {"documents": n, "actions": acts}
+
+
+# ---- first-start loading that survives short-lived servers (Vercel functions) ----------------------
+#
+# A Vercel function may be stopped after 60 s, and several may start at once. Loading therefore runs
+# in slices (a time budget per request), resumes where it stopped, is guarded by a database lock so
+# only one process loads at a time, and records "complete" so it never runs twice.
+
+SEED_STATE_KEY = "_sample_seed_state"  # stored in app_settings; ignored by the settings page
+_SEED_LOCK_ID = 724519031
+_local_seed_lock = threading.Lock()
+
+
+class SeedInProgress(RuntimeError):
+    """The SAMPLE data is still loading (in this request's slice or in another process)."""
+
+
+def _seed_state() -> Optional[str]:
+    r = db.one(db.select(db.app_settings).where(db.app_settings.c.key == SEED_STATE_KEY))
+    return r["value"] if r else None
+
+
+def _set_seed_state(value: str) -> None:
+    if db.one(db.select(db.app_settings).where(db.app_settings.c.key == SEED_STATE_KEY)):
+        db.execute(db.update(db.app_settings).where(db.app_settings.c.key == SEED_STATE_KEY).values(value=value))
+    else:
+        db.insert_row(db.app_settings, {"key": SEED_STATE_KEY, "value": value})
+
+
+@contextmanager
+def _seed_lock() -> Iterator[bool]:
+    """True if this process may load now. Postgres: a session advisory lock shared by every
+    process; SQLite (one process): a thread lock."""
+    eng = db.get_engine()
+    if eng.dialect.name != "postgresql":
+        got = _local_seed_lock.acquire(blocking=False)
+        try:
+            yield got
+        finally:
+            if got:
+                _local_seed_lock.release()
+        return
+    with eng.connect() as conn:
+        got = bool(conn.execute(sa_text("select pg_try_advisory_lock(:k)"), {"k": _SEED_LOCK_ID}).scalar())
+        try:
+            yield got
+        finally:
+            if got:
+                conn.execute(sa_text("select pg_advisory_unlock(:k)"), {"k": _SEED_LOCK_ID})
+            conn.commit()
+
+
+def seed_step(budget_s: float = 40.0) -> bool:
+    """Load the next slice of the SAMPLE data. True once everything is loaded."""
+    state = _seed_state()
+    if state == "complete":
+        return True
+    if state is None and db.count(db.documents) > 0:
+        _set_seed_state("complete")  # data from before this marker existed: never load again
+        return True
+    with _seed_lock() as got:
+        if not got:
+            return False  # another process is loading
+        state = _seed_state()
+        if state == "complete":
+            return True
+        if state is None:
+            _set_seed_state("loading")
+        m = manifest()
+        ensure_users_and_startups(m)
+        load_documents(deadline=time.monotonic() + budget_s)
+        if any(not _doc_id(d["file"]) or _unfinished_doc_id(d["file"]) for d in _sample_docs()):
+            return False
+        acts = replay_actions()
+        _set_seed_state("complete")
+        audit_event("system", "admin", "seed.sample", f"{len(_sample_docs())} documents, {acts} actions")
+        return True
 
 
 def seed_if_empty() -> Optional[Dict[str, int]]:

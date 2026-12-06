@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ArrowRight, CalendarClock, GitMerge, History, Scale } from "lucide-react";
 import { api } from "../api";
 import { useNav } from "../App";
@@ -7,6 +7,8 @@ import { Card, Chip, cx, Drawer, Empty, ErrorBox, fmtDate, KindChip, KIND, Loadi
 export function Timeline() {
   const { query, go, user } = useNav();
   const [startup, setStartup] = useState(query.get("startup") || "");
+  const qStartup = query.get("startup");
+  useEffect(() => { if (qStartup !== null) setStartup(qStartup); }, [qStartup]);
   const [kind, setKind] = useState("");
   const [asOf, setAsOf] = useState("");
   const startups = useAsync(() => api.get("/api/startups"), []);
@@ -42,7 +44,7 @@ export function Timeline() {
               <div className="text-[12.5px] text-muted mb-2">{c.edge.reasoning}</div>
               <div className="grid md:grid-cols-2 gap-3">
                 {[c.older, c.newer].map((m: any) => (
-                  <div key={m.id} className="rounded-lg border border-line p-3">
+                  <div key={m.id} className="rounded-[4px] border border-line p-3">
                     <div className="text-[12px] text-faint mb-1">{m.document?.title} · {fmtDate(m.valid_from)}</div>
                     <div className="text-[13.5px]">{m.statement}</div>
                     {(user.role === "manager" || user.role === "admin") && (
@@ -60,14 +62,12 @@ export function Timeline() {
       {loading && !data ? <Loading /> : (
         <div className="relative">
           {months.map((mo) => (
-            <div key={mo} className="mb-6">
-              <div className="sticky top-0 z-10 bg-page py-1 text-[12px] uppercase tracking-wider font-semibold text-faint">{mo === "unknown" ? "Date unknown" : fmtDate(mo)}</div>
-              <div className="border-l-2 border-line ml-2 pl-5 space-y-3 mt-2">
+            <Card key={mo} className="mb-4" title={mo === "unknown" ? "Date unknown" : fmtDate(mo)} right={<span className="text-[12px] text-faint">{byMonth[mo].length} record{byMonth[mo].length === 1 ? "" : "s"}</span>}>
+              <div>
                 {byMonth[mo].map((m) => {
                   const st = asOf ? m.status_as_of : m.status;
                   return (
-                    <div key={m.id} className={cx("card p-4 relative", st === "superseded" && "opacity-75")}>
-                      <span className={cx("absolute -left-[29px] top-5 w-3.5 h-3.5 rounded-full border-2 border-white", st === "superseded" ? "bg-warn" : st === "contested" ? "bg-crit" : "bg-brand")} />
+                    <div key={m.id} className={cx("px-5 py-3.5 border-b border-line last:border-0", st === "superseded" && "opacity-75")}>
                       <div className="flex flex-wrap items-center gap-2 mb-1"><KindChip kind={m.kind} /><StatusChip status={st} />
                         <span className="text-[12px] text-faint">{m.startup ?? "Hub"} · {fmtDate(m.valid_from)} · {m.document?.title}</span>
                         {m.kind === "decision" && (m.links_in.length + m.links_out.length > 0) && <button className="link text-[12.5px] ml-auto" onClick={() => go(`/timeline?memory=${m.id}`)}>history →</button>}</div>
@@ -78,7 +78,7 @@ export function Timeline() {
                   );
                 })}
               </div>
-            </div>
+            </Card>
           ))}
           {!months.length && <Card><Empty>No records for this filter.</Empty></Card>}
         </div>

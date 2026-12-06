@@ -75,7 +75,6 @@ def eval_questions(run, baseline: bool = False) -> Dict[str, Any]:
     for q in _load("questions.json")["questions"]:
         r = ask.ask(_user(q["as"]), q["question"], save=False, baseline=baseline)
         cited = [id2file.get(c["document_id"], "?") for c in r["citations"]]
-        hits = r.get("citations") or []
         expect = set(q["expect_docs"])
         retrieved_ok = bool(expect & set(cited)) if expect else None
         citation_precision = (sum(1 for c in cited if c in expect) / len(cited)) if (cited and expect) else None
@@ -267,6 +266,72 @@ def eval_leaks(run) -> Dict[str, Any]:
 
 # ---- run ------------------------------------------------------------------------------------------
 
+def eval_layer_leaks(run) -> Dict[str, Any]:
+    """F1–F5 leak test: no claim, entity mention, evidence or snapshot may cite a hidden document."""
+    from fastapi import HTTPException
+
+    from . import access, db, features, layer, memorymap, seed
+
+    users = [_user(u["username"]) for u in seed.manifest()["users"]]
+    docs = db.rows(db.select(db.documents))
+    leaks: List[str] = []
+    checks = 0
+
+    def ev_docs(env) -> set:
+        out = set()
+        for it in env.get("items", []):
+            out |= {e.get("document_id") for e in it.get("evidence", [])}
+        for e in (env.get("data") or {}).get("events", []):
+            out |= {x.get("document_id") for x in e.get("evidence", [])}
+        for r in (env.get("data") or {}).get("bus_factor", []):
+            out |= {x.get("document_id") for x in r.get("evidence", [])}
+        return out
+
+    for u in users:
+        scope = access.scope_of(u)
+        hidden = {d["id"] for d in docs if not may_read(u, d)}
+        checks += 1
+        if {c["document_id"] for c in layer.claims(scope)} & hidden:
+            leaks.append(f"{u['username']}: layer claims include hidden documents")
+        checks += 1
+        if {m["document_id"] for e in layer.entities_visible(scope).values() for m in e["mentions"]} & hidden:
+            leaks.append(f"{u['username']}: entity mentions include hidden documents")
+        checks += 1
+        if ev_docs(features.bus_factor(u)) & hidden:
+            leaks.append(f"{u['username']}: bus factor cites a hidden document")
+        for name in [s["name"] for s in seed.manifest()["startups"]]:
+            checks += 1
+            if ev_docs(features.replay(u, f"{name} timeline")) & hidden:
+                leaks.append(f"{u['username']}: replay of {name} cites a hidden document")
+        # Memory Map: nodes, search matches and node details
+        checks += 1
+        if {n.get("document_id") for n in memorymap.view(scope)["nodes"]} & hidden:
+            leaks.append(f"{u['username']}: memory map shows a record from a hidden document")
+        for d in [d for d in docs if d["id"] in hidden]:
+            for m in db.rows(db.select(db.memories.c.id).where(db.memories.c.document_id == d["id"]).limit(1)):
+                checks += 1
+                try:
+                    memorymap.node(scope, m["id"])
+                    leaks.append(f"{u['username']}: memory map opens a record from {d['filename']}")
+                except HTTPException:
+                    pass
+            probe = (d["text"] or "")[:600]
+            if len(probe.split()) < 12:
+                continue
+            checks += 1
+            found = memorymap.view(scope, q=probe[:300])
+            ids = {m["id"] for m in found["matches"]}
+            if {n.get("document_id") for n in found["nodes"] if n["id"] in ids} & hidden:
+                leaks.append(f"{u['username']}: memory map search on {d['filename']} text matches a hidden record")
+            checks += 2
+            if ev_docs(features.radar(u, probe, session_id=f"leak-{d['id']}", paused=True)) & hidden:
+                leaks.append(f"{u['username']}: radar on {d['filename']} text cites a hidden document")
+            if ev_docs(features.autopsy(u, "Why " + d["title"])) & hidden:
+                leaks.append(f"{u['username']}: autopsy cites a hidden document")
+    run.log_metrics({"layer_leaks": len(leaks), "layer_leak_checks": checks})
+    return {"users": len(users), "checks": checks, "leaks": leaks, "passed": not leaks}
+
+
 def run(user: str = "system") -> Dict[str, Any]:
     from .llm import enabled as llm_on
     from .embeddings import Embedder
@@ -288,9 +353,14 @@ def run(user: str = "system") -> Dict[str, Any]:
             leaks = eval_leaks(r)
             if leaks["leaks"]:
                 st["status"] = "failed"
+        with r.step("leaks (F1–F5)") as st:
+            layer_leaks = eval_layer_leaks(r)
+            if layer_leaks["leaks"]:
+                st["status"] = "failed"
         result = {"run_id": r.id, "engines": {"llm": llm_on(), "embeddings": Embedder().signature},
                   "answers": answers, "baseline": {k: v for k, v in baseline.items() if k != "rows"},
-                  "retrieval": retrieval_, "discovery": disc, "memory": mem, "leaks": leaks}
+                  "retrieval": retrieval_, "discovery": disc, "memory": mem, "leaks": leaks,
+                  "layer_leaks": layer_leaks}
         r.set_tag("summary", json.dumps({k: answers[k] for k in ("tune", "held_out")}))
     return result
 
@@ -339,8 +409,24 @@ def markdown(res: Dict[str, Any]) -> str:
               f"reason category ({m['cemetery']['records']} records in total).", "",
               "## Leak test", "",
               f"{res['leaks']['checks']} checks across {res['leaks']['users']} users: "
-              + ("**no leaks**." if res["leaks"]["passed"] else "**LEAKS FOUND**:\n\n" + "\n".join(f"* {x}" for x in res["leaks"]["leaks"]))]
+              + ("**no leaks**." if res["leaks"]["passed"] else "**LEAKS FOUND**:\n\n" + "\n".join(f"* {x}" for x in res["leaks"]["leaks"])),
+              "", "## Leak test — F1–F5 (shared knowledge layer)", "",
+              f"{res['layer_leaks']['checks']} checks across {res['layer_leaks']['users']} users: "
+              + ("**no leaks**." if res["layer_leaks"]["passed"] else "**LEAKS FOUND**:\n\n" + "\n".join(f"* {x}" for x in res["layer_leaks"]["leaks"]))]
     return "\n".join(lines) + "\n"
+
+
+def fresh_database() -> None:
+    """Point Echo at a new temporary SQLite database and seed the SAMPLE data (demo files too)."""
+    tmp = Path(tempfile.mkdtemp(prefix="echo-eval-")) / "eval.db"
+    os.environ["DATABASE_URL"] = f"sqlite:///{tmp}"
+    from .config import get_settings
+
+    get_settings.cache_clear()
+    from . import db, seed
+
+    db.reset_engine(f"sqlite:///{tmp}")
+    seed.seed(include_demo=True)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -350,22 +436,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--json", help="write the full result as JSON here")
     args = p.parse_args(argv)
     if args.fresh:
-        tmp = Path(tempfile.mkdtemp(prefix="echo-eval-")) / "eval.db"
-        os.environ["DATABASE_URL"] = f"sqlite:///{tmp}"
-        from .config import get_settings
-
-        get_settings.cache_clear()
-        from . import db, seed
-
-        db.reset_engine(f"sqlite:///{tmp}")
-        seed.seed(include_demo=True)
+        fresh_database()
     res = run()
     if args.report:
         Path(args.report).write_text(markdown(res))
     if args.json:
         Path(args.json).write_text(json.dumps(res, indent=1, default=str))
     print(markdown(res))
-    return 0 if res["leaks"]["passed"] else 1
+    return 0 if res["leaks"]["passed"] and res["layer_leaks"]["passed"] else 1
 
 
 if __name__ == "__main__":

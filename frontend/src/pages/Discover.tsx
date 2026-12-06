@@ -17,17 +17,16 @@ export function Discover() {
       <PageHead title="Forgotten Knowledge" icon={<Radar size={20} />}
         sub="When a problem or idea arrives, Echo searches every startup's history for the same mechanism — not just the same words." />
       <Checker />
-      <div className="flex items-center justify-between mt-6 mb-3">
-        <h2 className="text-[16px] font-semibold">Found for you</h2>
-        <Seg value={verdict} onChange={setVerdict} options={[{ value: "applicable", label: "Applicable" }, { value: "not_applicable", label: "Rejected look-alikes" }]} />
-      </div>
-      {error && <ErrorBox error={error} />}
-      {loading && !data ? <Loading /> : (
-        <div className="space-y-3">
-          {data?.map((d: any) => <DiscoveryCard key={d.id} d={d} onFeedback={reload} />)}
-          {!data?.length && <Card><Empty icon={<Radar size={18} />}>{verdict === "applicable" ? "Nothing yet. Upload an issue or idea in the Library, or describe one above." : "No rejected candidates."}</Empty></Card>}
-        </div>
-      )}
+      <Card className="mt-4" title="Found for you" sub="Earlier records that share the mechanism, from documents you can read"
+        right={<Seg value={verdict} onChange={setVerdict} options={[{ value: "applicable", label: "Applicable" }, { value: "not_applicable", label: "Rejected look-alikes" }]} />}>
+        {error && <div className="p-4"><ErrorBox error={error} /></div>}
+        {loading && !data ? <Loading /> : (
+          <div className="p-4 space-y-3">
+            {data?.map((d: any) => <DiscoveryCard key={d.id} d={d} onFeedback={reload} />)}
+            {!data?.length && <Empty icon={<Radar size={18} />}>{verdict === "applicable" ? "Nothing yet. Upload an issue or idea in the Library, or describe one above." : "No rejected candidates."}</Empty>}
+          </div>
+        )}
+      </Card>
     </>
   );
 }
@@ -56,7 +55,7 @@ function Checker() {
         {out && (
           <div className="mt-4 space-y-2">
             {out.filter((v) => v.applicable).map((v, i) => (
-              <div key={i} className="rounded-lg border border-[#bfe5d2] bg-goodbg/40 p-3">
+              <div key={i} className="rounded-[4px] border border-[#BBF7D0] bg-goodbg/40 p-3">
                 <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-good" /><Chip tone={CAT[v.category]?.[1] ?? "brand"}>{CAT[v.category]?.[0]}</Chip>
                   <b className="text-[13.5px]">{v.match_title}</b><span className="text-[12px] text-muted">{v.match_startup ?? "Hub"} · {fmtDate(v.match_date)}</span></div>
                 <div className="text-[13px] mt-1">{v.why}</div>
@@ -102,7 +101,7 @@ function DiscoveryCard({ d, onFeedback }: { d: any; onFeedback: () => void }) {
         <details className="mt-3">
           <summary className="text-[12.5px] text-brand cursor-pointer">Evidence ({d.evidence.length} passages)</summary>
           {d.evidence.map((e: any) => (
-            <div key={e.chunk_id} className="mt-2 rounded-lg bg-slate-50 border border-line p-3 text-[12.5px] whitespace-pre-line">
+            <div key={e.chunk_id} className="mt-2 rounded-[4px] bg-slate-50 border border-line p-3 text-[12.5px] whitespace-pre-line">
               <div className="text-faint mb-1">{e.section}</div>{e.text}
               <button className="link block mt-1" onClick={() => go(`/library?doc=${e.document_id}`)}>Open document</button>
             </div>

@@ -1,5 +1,5 @@
 {
- "run_id": "53fab704-b468-4c98-abe3-b92be122d3e3",
+ "run_id": "1a690442-1d06-4c2f-8718-d3fa4eb623a2",
  "engines": {
   "llm": false,
   "embeddings": "hashing-lexical:768"
@@ -658,6 +658,12 @@
  "leaks": {
   "users": 10,
   "checks": 774,
+  "leaks": [],
+  "passed": true
+ },
+ "layer_leaks": {
+  "users": 10,
+  "checks": 333,
   "leaks": [],
   "passed": true
  }

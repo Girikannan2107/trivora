@@ -5,11 +5,13 @@ import tempfile
 import pytest
 
 _DB = os.path.join(tempfile.mkdtemp(prefix="echo-test-"), "test.db")
-os.environ["DATABASE_URL"] = "sqlite:///" + _DB
+# ECHO_TEST_DATABASE_URL runs the suite against Postgres (use an empty, throwaway database)
+os.environ["DATABASE_URL"] = os.environ.get("ECHO_TEST_DATABASE_URL") or "sqlite:///" + _DB
 os.environ["SESSION_SECRET"] = "test-secret-not-for-production-0123456789"
 os.environ["AUTO_SEED_DEMO"] = "true"
 os.environ["SHOW_DEMO_LOGINS"] = "true"
-for k in ("GEMMA_API_KEY", "GEMMA_API_URL", "EMBEDDING_API_KEY", "TRANSLATOR_API_KEY", "MLFLOW_TRACKING_URI",
+for k in ("VERCEL", "VERCEL_ENV", "POSTGRES_URL", "POSTGRES_URL_NON_POOLING", "ALLOW_EPHEMERAL_DB", "APP_ENV",
+          "GEMMA_API_KEY", "GEMMA_API_URL", "EMBEDDING_API_KEY", "TRANSLATOR_API_KEY", "MLFLOW_TRACKING_URI",
           "CORS_ORIGINS"):
     os.environ.pop(k, None)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
